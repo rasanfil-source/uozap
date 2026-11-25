@@ -1,0 +1,21 @@
+$ErrorActionPreference='Stop'
+$workspace=[System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
+$stage=Join-Path $workspace 'release-cloud-v3'
+New-Item -ItemType Directory -Force -Path $stage | Out-Null
+$worker=Join-Path $stage 'wa-scheduler'
+New-Item -ItemType Directory -Force -Path $worker | Out-Null
+foreach($folder in @('src','test','web','scripts')){Copy-Item -LiteralPath (Join-Path $workspace "wa-scheduler/$folder") -Destination $worker -Recurse -Force}
+foreach($file in @('package.json','package-lock.json','.env.example','README.md','QUICKSTART.md')){Copy-Item -LiteralPath (Join-Path $workspace "wa-scheduler/$file") -Destination $worker -Force}
+$cloud=Join-Path $stage 'deployment/netlify-probe'
+New-Item -ItemType Directory -Force -Path $cloud | Out-Null
+foreach($folder in @('engine-functions','panel-functions','engine-public','public','test')){Copy-Item -LiteralPath (Join-Path $PSScriptRoot "netlify-probe/$folder") -Destination $cloud -Recurse -Force}
+Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'netlify-probe') -File | Where-Object {$_.Extension -in @('.mjs','.toml') -or $_.Name -in @('package.json','package-lock.json','.nvmrc')} | ForEach-Object {Copy-Item -LiteralPath $_.FullName -Destination $cloud -Force}
+$files=Get-ChildItem -LiteralPath $stage -Recurse -File
+$forbidden=$files | Where-Object {$_.Name -eq '.env' -or $_.Name -match 'service.account|your-google-project-.*\.json' -or $_.FullName -match '[\\/]data[\\/]auth[\\/]|[\\/]\.netlify[\\/]'}
+if($forbidden){throw 'Excluded sensitive file found in package'}
+foreach($file in $files){if([System.IO.File]::ReadAllText($file.FullName) -match '-----BEGIN (RSA )?PRIVATE KEY-----'){throw 'Private key found in package'}}
+$zip=Join-Path $workspace 'ritmo-cloud-v3.2.0.zip'
+Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip -Force
+$hash=(Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
+Set-Content -LiteralPath (Join-Path $workspace 'ritmo-cloud-v3.2.0.sha256') -Value "$hash  ritmo-cloud-v3.2.0.zip"
+[pscustomobject]@{archive=$zip;files=$files.Count;sha256=$hash;bytes=(Get-Item -LiteralPath $zip).Length}|ConvertTo-Json

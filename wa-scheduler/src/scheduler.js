@@ -1,0 +1,288 @@
+import crypto from 'node:crypto';
+import { normalizePoll } from './poll.js';
+import { isSimulationId } from './message-id.js';
+import { formatLocal, looksLikePhone, normalizePhone, norm, parseSheetDate, randBetween, sleep as realSleep, splitRecipients } from './util.js';
+
+const PENDING = new Set(['', 'DA INVIARE']);
+const statusOf = r => String(r.status ?? '').trim().toUpperCase();
+const blank = r => !r.date && !r.to.trim() && !r.text.trim();
+export const fingerprint = (r, timezone) => crypto.createHash('sha256').update(JSON.stringify([
+  parseSheetDate(r.date, timezone), splitRecipients(r.to), r.text, r.poll || null,
+])).digest('hex');
+
+export class Scheduler {
+  constructor({ sheet, wa, state, cfg, log, guard = { async assert() {} }, now = () => Date.now(), sleep = realSleep, rand = randBetween }) {
+    Object.assign(this, { sheet, wa, state, cfg, log, guard, now, sleep, rand });
+    this.instanceId = crypto.randomUUID();
+    this.running = false;
+    this.stopping = false;
+    this.sentInTick = false;
+    this.rubrica = new Map();
+  }
+
+  async tick() {
+    if (this.running || this.stopping) return;
+    this.running = true;
+    this.sentInTick = false;
+    try { await this.#tick(); } finally { this.running = false; }
+  }
+
+  async #tick() {
+    await this.guard.assert();
+    const { rows } = await this.sheet.readMessages();
+    const counts = new Map();
+    for (const r of rows) if (r.id) counts.set(r.id, (counts.get(r.id) || 0) + 1);
+    const fresh = rows.filter(r => !blank(r) && !r.id);
+    for (const r of fresh) r.id = crypto.randomUUID();
+    await this.sheet.setIds(fresh);
+
+    const usable = [];
+    for (const r of rows) {
+      if (blank(r)) continue;
+      if (counts.get(r.id) > 1) {
+        await this.sheet.annotate?.(r.row, '⚠ ID duplicato: cancella Stato, Esito, ID e Azione solo nella COPIA da inviare.', r.id);
+        this.log.warn(`ID duplicato ${r.id}: nessuna delle copie viene inviata.`);
+        continue;
+      }
+      // A suspended cloud batch belongs to the journal of its original mode.
+      const claimMode = /^in corso · (live|prova) · /.exec(r.note)?.[1];
+      if (statusOf(r) === 'IN INVIO' && claimMode && claimMode !== (this.cfg.dryRun ? 'prova' : 'live')) continue;
+      await this.#recover(r);
+      usable.push(r);
+    }
+
+    const due = [];
+    for (const r of usable) {
+      const previous = await this.state.get(r.id);
+      if (previous?.inflight || previous?.finalStatus === 'DA VERIFICARE') continue;
+      if (!PENDING.has(statusOf(r))) continue;
+      const when = parseSheetDate(r.date, this.cfg.timezone);
+      let problem;
+      if (!r.date) problem = 'manca data e ora';
+      else if (when === null) problem = 'data/ora non valida o inesistente nel fuso (gg/mm/aaaa hh:mm)';
+      else if (!splitRecipients(r.to).length) problem = 'manca il destinatario';
+      else if (r.pollError) problem = r.pollError;
+      else if (r.id.startsWith('poll-') && !r.poll) problem = 'mancano le opzioni del sondaggio nella colonna H';
+      else if (!r.text.trim() && !r.id.startsWith('file-')) problem = 'manca il testo';
+      else if (r.poll) {
+        try { r.poll = normalizePoll(r.poll); }
+        catch (error) { problem = error.message; }
+      }
+      if (problem) { await this.#note(r, `⚠ ${problem}`); continue; }
+      if (r.note.startsWith('⚠ ')) await this.#note(r, '');
+      if (when > this.now()) continue;
+      if (!this.cfg.dryRun && isSimulationId(r.id)) {
+        await this.#finish(r, 'SIMULATO', 'Riga creata in simulazione. Nessun invio reale.');
+        continue;
+      }
+      due.push({ ...r, when, recipients: splitRecipients(r.to) });
+    }
+    if (!due.length || !this.wa.isReady()) return;
+    // Cloud sockets reconnect on demand. A failure here leaves all pending rows
+    // untouched so the next scheduled invocation can retry safely.
+    await this.wa.prepare?.();
+    this.rubrica = await this.sheet.readRubrica();
+    due.sort((a, b) => a.when - b.when || a.row - b.row);
+    for (const r of due) { if (this.stopping) break; await this.#process(r); }
+  }
+
+  async #note(r, note) {
+    if (r.note === note) return;
+    if (await this.sheet.update(r.id, { note })) r.note = note;
+  }
+
+  async #recover(r) {
+    let st = await this.state.get(r.id);
+    if (st?.inflight && st.finalStatus !== 'DA VERIFICARE') {
+      st = { ...st, finalStatus: 'DA VERIFICARE', decisionCode: st.decisionCode || crypto.randomBytes(4).toString('hex') };
+      await this.state.set(r.id, st);
+    }
+    if (st?.finalStatus === 'DA VERIFICARE') {
+      if (!st.decisionCode) { st.decisionCode = crypto.randomBytes(4).toString('hex'); await this.state.set(r.id, st); }
+      const action = String(r.action || '').trim();
+      const match = action.match(/^(RICEVUTO|NON RICEVUTO) ([a-f0-9]{8})$/);
+      if (match && match[2] === st.decisionCode && st.inflight && st.inflightJid) {
+        const sent = { ...st.sent };
+        const jids = { ...st.jids };
+        if (match[1] === 'RICEVUTO') {
+          sent[st.inflight] = `Confermato manualmente il ${formatLocal(this.now(), this.cfg.timezone)}`;
+          if (st.inflightJid) jids[st.inflightJid] = st.inflight;
+        }
+        const decisions = [...(st.decisions || []), { action, recipient: st.inflight, at: this.now() }];
+        await this.state.set(r.id, { sent, jids, decisions, inflight: null, inflightJid: null, decisionCode: null,
+          finalStatus: null, finalNote: null, resumeAt: this.now(), resumePending: true });
+        st = await this.state.get(r.id);
+      } else {
+        const note = this.#uncertainNote(r, st);
+        if (statusOf(r) !== 'DA VERIFICARE' || r.note !== note) await this.sheet.update(r.id, { status: 'DA VERIFICARE', note });
+        r.status = 'DA VERIFICARE'; r.note = note;
+        return;
+      }
+    }
+    if (st?.resumePending) {
+      if (!(await this.sheet.update(r.id, { status: 'DA INVIARE', note: 'Decisione registrata. Riprendo solo i destinatari mancanti.', action: '' }))) return;
+      await this.state.set(r.id, { resumePending: false });
+      r.status = 'DA INVIARE'; r.action = ''; return;
+    }
+    if (statusOf(r) !== 'IN INVIO') return;
+    if (st?.finalStatus) {
+      await this.sheet.update(r.id, { status: st.finalStatus, note: st.finalNote || '' });
+      r.status = st.finalStatus; return;
+    }
+    if (st?.version === 3 && !st.inflight) {
+      await this.#finish(r, Object.keys(st.sent || {}).length ? 'PARZIALE' : 'ERRORE', 'Interrotto prima del prossimo invio. Nessun destinatario in volo. Per riprovare metti DA INVIARE.');
+      r.status = 'ERRORE'; return;
+    }
+    const note = 'Registro del vecchio invio assente o incompleto. Controlla TUTTI i destinatari su WhatsApp e crea nuove righe soltanto per quelli mancanti. Non cancellare il vecchio registro.';
+    await this.state.set(r.id, { finalStatus: 'DA VERIFICARE', finalNote: note });
+    await this.sheet.update(r.id, { status: 'DA VERIFICARE', note });
+    r.status = 'DA VERIFICARE';
+  }
+
+  #uncertainNote(r, st) {
+    if (!st.inflight) return st.finalNote || 'Registro incompleto: verifica tutti i destinatari prima di creare nuove righe.';
+    if (!st.inflightJid) return `ESITO INCERTO per: ${st.inflight}. Il vecchio registro non contiene l'ID WhatsApp del destinatario. Verifica tutti i destinatari su WhatsApp e crea nuove righe soltanto per i mancanti. Questa riga resta bloccata: non si indovina l'identità dal contenuto attuale della rubrica.`;
+    const recipients = splitRecipients(r.to);
+    const remaining = recipients.filter(x => !st.sent?.[x] && x !== st.inflight);
+    return `ESITO INCERTO per: ${st.inflight}. Già inviato a: ${Object.keys(st.sent || {}).join('; ') || 'nessuno'}. ` +
+      `Non tentati/rimasti: ${remaining.join('; ') || 'nessuno'}. Controlla su WhatsApp. Nella colonna Azione scrivi ` +
+      `RICEVUTO ${st.decisionCode} per confermare SOLO questo destinatario e proseguire con gli altri; ` +
+      `NON RICEVUTO ${st.decisionCode} per ritentarlo e proseguire. Un tentativo senza conferma può ancora arrivare in ritardo: evita decisioni affrettate.`;
+  }
+
+  async #process(r) {
+    const tz = this.cfg.timezone;
+    const prev = await this.state.get(r.id) || {};
+    const fp = fingerprint(r, tz);
+    if (prev.fingerprint && prev.fingerprint !== fp) {
+      await this.#finish(r, 'BLOCCATO', 'Contenuto, destinatari o data cambiati dopo la prenotazione: crea una NUOVA riga con ID vuoto. Il vecchio ID conserva lo storico.');
+      return;
+    }
+    const dueSince = prev.resumeAt || r.when;
+    if (this.now() - dueSince > this.cfg.maxLateMs) {
+      await this.#finish(r, 'SCADUTO', `Doveva partire il ${formatLocal(r.when, tz)}: ritardo oltre il limite, nessun nuovo invio. Crea una nuova riga solo per i mancanti.`);
+      return;
+    }
+    if (this.stopping) return;
+    const token = `in corso · ${this.cfg.dryRun ? 'prova' : 'live'} · ${this.instanceId} · ${this.now()}`;
+    try {
+      if (!(await this.sheet.update(r.id, { status: 'IN INVIO', note: token }))) return;
+      if (!(await this.#claimValid(r, token))) return;
+    } catch (e) { if (e.fatal) throw e; this.log.warn(`Prenotazione non riuscita: ${e.message}`); return; }
+    const sent = { ...prev.sent };
+    const jids = Object.fromEntries(Object.entries(prev.jids || {}).filter(([, rec]) => sent[rec]));
+    const labels = { ...prev.labels };
+    await this.state.set(r.id, { version: 3, fingerprint: fp, claimedAt: this.now(), sent, jids, labels,
+      inflight: null, inflightJid: null, finalStatus: null, finalNote: null });
+    const failed = {};
+    let attachment;
+    if (r.id.startsWith('file-') && !this.cfg.dryRun) {
+      try {
+        if (!this.wa.loadAttachment) throw new Error('Il worker non supporta gli allegati');
+        attachment = await this.wa.loadAttachment(r.id);
+      } catch {
+        await this.#finish(r, 'ERRORE', 'Allegato non recuperabile. Nessun nuovo invio effettuato.');
+        return;
+      }
+    }
+    let uncertain = false;
+    for (const rec of r.recipients) {
+      if (sent[rec]) continue;
+      if (this.stopping && this.cfg.continueAfterTimeBudget && !uncertain && !Object.keys(failed).length) {
+        await this.state.set(r.id, { resumePending: true, resumeAt: this.now() });
+        return;
+      }
+      if (uncertain || this.stopping) { failed[rec] = 'non tentato'; continue; }
+      let jid;
+      try {
+        jid = await this.#resolve(rec);
+        if (labels[rec] && labels[rec] !== jid) throw new Error('La rubrica punta a un destinatario diverso: usa una nuova riga.');
+        labels[rec] = jid;
+        if (jids[jid]) { sent[rec] = `Stesso destinatario di ${jids[jid]}`; await this.state.set(r.id, { sent, labels }); continue; }
+        if (!(await this.wa.waitReady(30_000))) throw new Error('WhatsApp non collegato');
+      } catch (e) { if (e.fatal) throw e; failed[rec] = e.message; continue; }
+      if (this.sentInTick) await this.sleep(this.rand(this.cfg.delayMinMs, this.cfg.delayMaxMs));
+      if (this.stopping) {
+        if (this.cfg.continueAfterTimeBudget && !Object.keys(failed).length) {
+          await this.state.set(r.id, { resumePending: true, resumeAt: this.now() });
+          return;
+        }
+        failed[rec] = 'programma in arresto';
+        continue;
+      }
+      await this.guard.assert();
+      if (!(await this.#claimValid(r, token))) {
+        await this.#finish(r, 'BLOCCATO', 'Riga modificata o prenotazione cambiata durante l\'invio. Verifica lo storico prima di riprendere.'); return;
+      }
+      const decisionCode = crypto.randomBytes(4).toString('hex');
+      await this.state.set(r.id, { inflight: rec, inflightJid: jid, decisionCode, labels });
+      if (this.guard.canContinue) {
+        let allowed = false;
+        try {
+          allowed = await this.guard.canContinue();
+        } finally {
+          if (!allowed) {
+            this.stopping = true;
+            await this.state.set(r.id, { inflight:null, inflightJid:null, decisionCode:null,
+              resumePending:true, resumeAt:this.now() });
+          }
+        }
+        if (!allowed) return;
+      }
+      try {
+        if (r.poll) await this.wa.sendPoll(jid, r.poll);
+        else await this.wa.sendText(jid, r.text, attachment);
+      } catch (e) {
+        this.sentInTick = true;
+        if (e.definitelyNotSent === true) {
+          failed[rec] = e.message;
+          await this.state.set(r.id, { inflight: null, inflightJid: null, decisionCode: null });
+        } else {
+          uncertain = true;
+          await this.state.set(r.id, { finalStatus: 'DA VERIFICARE' });
+          this.log.error(`Esito incerto per ${rec}: ${e.message}`);
+        }
+        continue;
+      }
+      this.sentInTick = true;
+      sent[rec] = formatLocal(this.now(), tz);
+      jids[jid] = rec;
+      // Se il salvataggio fallisce, si esce: il checkpoint precedente resta "in volo".
+      await this.state.set(r.id, { sent, jids, labels, inflight: null, inflightJid: null, decisionCode: null });
+      this.log.info(`${this.cfg.dryRun ? 'Simulato' : 'Inviato'} a ${rec} (riga ${r.row}).`);
+    }
+    if (uncertain) { await this.#finish(r, 'DA VERIFICARE', this.#uncertainNote(r, await this.state.get(r.id))); return; }
+    const missing = r.recipients.filter(x => !sent[x]);
+    if (!missing.length) {
+      await this.#finish(r, this.cfg.dryRun ? 'SIMULATO' : 'INVIATO', `${this.cfg.dryRun ? 'PROVA: nulla inviato. Simulato' : 'Inviato'} il ${formatLocal(this.now(), tz)} a: ${r.recipients.join('; ')}`);
+    } else {
+      await this.#finish(r, Object.keys(sent).length ? 'PARZIALE' : 'ERRORE', `Già inviato a: ${Object.keys(sent).join('; ') || 'nessuno'}. NON inviato a: ${missing.map(x => `${x}: ${failed[x] || 'non tentato'}`).join(' | ')}. Per riprovare metti DA INVIARE (solo mancanti, entro il limite di ritardo).`);
+    }
+  }
+
+  async #claimValid(r, token) {
+    const current = await this.sheet.get(r.id);
+    if (!current || statusOf(current) !== 'IN INVIO' || current.note !== token) return false;
+    return current.text === undefined || fingerprint(current, this.cfg.timezone) === fingerprint(r, this.cfg.timezone);
+  }
+  async #finish(r, status, note) {
+    await this.state.set(r.id, { finalStatus: status, finalNote: note });
+    try { await this.sheet.update(r.id, { status, note }); }
+    catch (e) { this.log.warn(`Stato non scritto: ${e.message}. Verrà recuperato dal registro.`); }
+  }
+  async #resolve(label) {
+    const value = this.rubrica.get(norm(label)) ?? label;
+    if (/@(g\.us|s\.whatsapp\.net|lid)$/.test(value)) return value;
+    if (looksLikePhone(value)) {
+      const digits = normalizePhone(value, this.cfg.defaultCountryCode);
+      if (!digits) throw new Error(`numero ${value} non valido`);
+      const jid = await this.wa.lookupNumber(digits);
+      if (!jid) throw new Error(`il numero ${digits} non risulta su WhatsApp`);
+      return jid;
+    }
+    const groups = await this.wa.findGroups(value);
+    if (groups.length === 1) return groups[0].id;
+    if (groups.length > 1) throw new Error(`più gruppi si chiamano ${value}: usa l'ID della scheda Gruppi nella Rubrica`);
+    throw new Error(`${label} non trovato: aggiungilo alla Rubrica o usa il nome esatto del gruppo`);
+  }
+}

@@ -1,0 +1,447 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { Scheduler } from '../src/scheduler.js';
+import { messageId } from '../src/message-id.js';
+import { randomUUID } from 'node:crypto';
+import { State } from '../src/state.js';
+import { formatLocal, normalizePhone, parseSheetDate, splitRecipients } from '../src/util.js';
+
+const TZ = 'Europe/Rome';
+const T = (s) => parseSheetDate(s, TZ);
+const silent = { info() {}, warn() {}, error() {} };
+
+// ---------------------------------------------------------------- finti
+
+class FakeSheet {
+  constructor(rows = [], rubrica = {}) {
+    this.rows = rows.map((r, i) => ({ row: i + 2, date: '', to: '', text: '', status: '', note: '', id: '', ...r }));
+    this.rubrica = new Map(Object.entries(rubrica));
+    this.failUpdates = false;
+    this.claimFails = false;
+    this.stealClaim = false; // simula un'altra istanza che riscrive la prenotazione
+  }
+  async get(id) {
+    const r = this.rows.find((x) => x.id === id);
+    return r ? { ...r } : null;
+  }
+  async readMessages() {
+    return { rows: this.rows.map((r) => ({ ...r })) };
+  }
+  async readRubrica() {
+    return this.rubrica;
+  }
+  async setIds(items) {
+    for (const { row, id } of items) this.rows.find((r) => r.row === row).id = id;
+  }
+  async update(id, { status, note, action }) {
+    if (this.claimFails && status === 'IN INVIO') throw new Error('rete assente');
+    if (this.failUpdates && status !== undefined && status !== 'IN INVIO') throw new Error('rete assente');
+    const r = this.rows.find((x) => x.id === id);
+    if (!r) return false;
+    if (status !== undefined) r.status = status;
+    if (note !== undefined) r.note = note;
+    if (action !== undefined) r.action = action;
+    if (this.stealClaim && status === 'IN INVIO') r.note = 'in corso · altra1 · 9999999999999';
+    return true;
+  }
+}
+
+class FakeWA {
+  constructor() {
+    this.sent = [];
+    this.ready = true;
+    this.failFor = new Set();
+    this.uncertainFor = new Set(); // jid per cui l'invio finisce con esito incerto (timeout dopo la richiesta)
+    this.groups = [{ id: '1203@g.us', subject: 'Catechisti' }];
+  }
+  isReady() {
+    return this.ready;
+  }
+  async waitReady() {
+    return this.ready;
+  }
+  async lookupNumber(d) {
+    return d.endsWith('000') ? null : `${d}@s.whatsapp.net`;
+  }
+  async findGroups(n) {
+    return this.groups.filter((g) => g.subject.toLowerCase() === n.toLowerCase());
+  }
+  async sendText(jid, text) {
+    if (this.failFor.has(jid)) throw Object.assign(new Error('rifiutato prima della richiesta'), { definitelyNotSent: true });
+    if (this.uncertainFor.has(jid)) throw Object.assign(new Error('nessuna conferma da WhatsApp entro 60 s'), { uncertain: true });
+    this.sent.push({ jid, text });
+  }
+  async sendPoll(jid, poll) { this.sent.push({ jid, poll }); }
+}
+
+function setup(rows, { rubrica, now = T('17/11/2026 10:00'), dryRun = false } = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wa-test-'));
+  const clock = { t: now };
+  const sheet = new FakeSheet(rows, rubrica);
+  const wa = new FakeWA();
+  const state = new State(path.join(dir, 'state.json'), silent);
+  const sleeps = [];
+  const cfg = { timezone: TZ, maxLateMs: 120 * 60_000, delayMinMs: 3000, delayMaxMs: 8000, defaultCountryCode: '39', dryRun };
+  const sched = new Scheduler({
+    sheet, wa, state, cfg, log: silent,
+    now: () => clock.t,
+    sleep: async (ms) => { sleeps.push(ms); },
+    rand: (a) => a,
+  });
+  return { sheet, wa, state, sched, clock, sleeps, dir, cfg };
+}
+
+test('sondaggio programmato invia due opzioni con selezione multipla', async () => {
+  const poll = { name: 'Quale data preferisci?', values: ['Sabato', 'Domenica'], selectableCount: 2 };
+  const { sheet, wa, sched } = setup([{ id: 'poll-one', date: '17/11/2026 10:00', to: 'Catechisti', text: poll.name, poll }]);
+  await sched.tick();
+  assert.equal(sheet.rows[0].status, 'INVIATO');
+  assert.equal(wa.sent.length, 1);
+  assert.deepEqual(wa.sent[0].poll, poll);
+});
+
+test('sondaggio con colonna H corrotta viene segnalato senza invio', async () => {
+  const { sheet, wa, sched } = setup([{ id: 'poll-bad', date: '17/11/2026 10:00', to: 'Catechisti', text: 'Sondaggio', pollError: 'Dati del sondaggio non validi nella colonna H' }]);
+  await sched.tick();
+  assert.equal(wa.sent.length, 0);
+  assert.match(sheet.rows[0].note, /sondaggio non validi/i);
+});
+
+// ----------------------------------------------------------------- util
+
+test('righe create in prova restano simulate anche con un worker reale', async () => {
+  const row = {date:'17/11/2026 10:00', to:'Catechisti', text:'Messaggio'};
+  const testId = options => messageId(randomUUID(), {simulation:true,...options});
+  const {sched,sheet,wa} = setup([{...row,id:testId()}, {...row,id:testId({file:true})},
+    {...row,id:testId({poll:true}),poll:{name:'Domanda?',values:['A','B']}}]);
+  await sched.tick();
+  assert.deepEqual(sheet.rows.map(r=>r.status),Array(3).fill('SIMULATO'));
+  assert.equal(wa.sent.length,0);
+});
+
+test('sondaggio con colonna H vuota resta correggibile senza inviare testo', async () => {
+  const {sched,sheet,wa} = setup([{id:'poll-test',date:'17/11/2026 10:00',to:'Catechisti',text:'Domanda?'}]);
+  await sched.tick();
+  assert.match(sheet.rows[0].note,/colonna H/);
+  assert.equal(wa.sent.length,0);
+  sheet.rows[0].poll={name:'Domanda?',values:['A','B'],selectableCount:2};
+  await sched.tick();
+  assert.equal(wa.sent[0].poll.name,'Domanda?');
+});
+
+test('pausa dopo il primo invio, poi ripresa dal destinatario successivo', async () => {
+  const {sched,sheet,wa,cfg} = setup([{id:'pausa',date:'17/11/2026 10:00',to:'1@g.us;2@g.us',text:'Ciao'}]);
+  sched.guard.canContinue=async()=>wa.sent.length===0;
+  await sched.tick();
+  assert.deepEqual(wa.sent.map(v=>v.jid),['1@g.us']);
+  sched.stopping=false;
+  cfg.dryRun=true;
+  await sched.tick();
+  assert.equal(sheet.rows[0].status,'IN INVIO');
+  cfg.dryRun=false;
+  sched.guard.canContinue=async()=>true;
+  await sched.tick();
+  assert.deepEqual(wa.sent.map(v=>v.jid),['1@g.us','2@g.us']);
+  assert.equal(sheet.rows[0].status,'INVIATO');
+});
+
+test('date: testo gg/mm/aaaa, ora legale e ora solare', () => {
+  assert.equal(new Date(T('17/11/2026 10:00')).toISOString(), '2026-11-17T09:00:00.000Z'); // CET = UTC+1
+  assert.equal(new Date(T('15/07/2026 10:00')).toISOString(), '2026-07-15T08:00:00.000Z'); // CEST = UTC+2
+  assert.equal(new Date(T('2026-11-17 10:00')).toISOString(), '2026-11-17T09:00:00.000Z');
+  assert.equal(T('31/02/2026 10:00'), null);
+  assert.equal(T('17/11/2026'), null);
+  assert.equal(T('boh'), null);
+});
+
+test('date: numero seriale di Google Fogli (46343.4166… = 17/11/2026 10:00)', () => {
+  const serial = 46343 + 10 / 24;
+  assert.equal(T(serial), T('17/11/2026 10:00'));
+});
+
+test('telefoni e destinatari', () => {
+  assert.equal(normalizePhone('+39 333 123 4567'), '393331234567');
+  assert.equal(normalizePhone('0039 333 1234567'), '393331234567');
+  assert.equal(normalizePhone('333 1234567'), '393331234567');
+  assert.equal(normalizePhone('+44 7700 900123'), '447700900123');
+  assert.equal(normalizePhone('Catechisti'), null);
+  assert.deepEqual(splitRecipients('Mario; Anna\nGruppo A;'), ['Mario', 'Anna', 'Gruppo A']);
+});
+
+// ------------------------------------------------------------ scheduler
+
+test('invia ai gruppi e alle persone, poi non rimanda', async () => {
+  const { sheet, wa, sched } = setup(
+    [
+      { date: '17/11/2026 09:00', to: 'Catechisti', text: 'Ciao a tutti' },
+      { date: '17/11/2026 09:00', to: 'Mario', text: 'Ciao Mario' },
+    ],
+    { rubrica: { mario: '+39 333 1234567' } },
+  );
+  await sched.tick();
+  assert.deepEqual(wa.sent.map((s) => s.jid), ['1203@g.us', '393331234567@s.whatsapp.net']);
+  assert.ok(sheet.rows.every((r) => r.status === 'INVIATO' && r.id));
+  await sched.tick();
+  await sched.tick();
+  assert.equal(wa.sent.length, 2);
+});
+
+test('non invia prima dell\'ora', async () => {
+  const { wa, sheet, sched } = setup([{ date: '17/11/2026 18:30', to: 'Catechisti', text: 'Sera' }]);
+  await sched.tick();
+  assert.equal(wa.sent.length, 0);
+  assert.equal(sheet.rows[0].status, '');
+});
+
+test('5-6 messaggi di fila allo stesso gruppo: ordine delle righe e pausa tra uno e l\'altro', async () => {
+  const rows = ['uno', 'due', 'tre', 'quattro', 'cinque'].map((t) => ({ date: '17/11/2026 09:00', to: 'Catechisti', text: t }));
+  const { wa, sleeps, sched } = setup(rows);
+  await sched.tick();
+  assert.deepEqual(wa.sent.map((s) => s.text), ['uno', 'due', 'tre', 'quattro', 'cinque']);
+  assert.equal(sleeps.length, 4); // pausa casuale dopo ogni messaggio tranne l'ultimo
+  assert.ok(sleeps.every((ms) => ms >= 3000 && ms <= 8000));
+});
+
+test('messaggio in forte ritardo (programma spento) = SCADUTO, non parte', async () => {
+  const { wa, sheet, sched } = setup([{ date: '17/11/2026 05:00', to: 'Catechisti', text: 'Vecchio' }]);
+  await sched.tick();
+  assert.equal(wa.sent.length, 0);
+  assert.equal(sheet.rows[0].status, 'SCADUTO');
+});
+
+test('piccolo ritardo (entro 2 ore) parte lo stesso', async () => {
+  const { wa, sched } = setup([{ date: '17/11/2026 08:30', to: 'Catechisti', text: 'Ritardo lieve' }]);
+  await sched.tick();
+  assert.equal(wa.sent.length, 1);
+});
+
+test('più destinatari: invio parziale, poi il nuovo tentativo manda solo ai mancanti', async () => {
+  const { wa, sheet, sched } = setup(
+    [{ date: '17/11/2026 09:00', to: 'Mario; Anna', text: 'Avviso' }],
+    { rubrica: { mario: '+39 333 1234567', anna: '+39 334 7654321' } },
+  );
+  wa.failFor.add('393347654321@s.whatsapp.net');
+  await sched.tick();
+  assert.equal(sheet.rows[0].status, 'PARZIALE');
+  assert.equal(wa.sent.length, 1);
+
+  wa.failFor.clear();
+  sheet.rows[0].status = 'DA INVIARE'; // l'utente riprova
+  await sched.tick();
+  assert.deepEqual(wa.sent.map((s) => s.jid), ['393331234567@s.whatsapp.net', '393347654321@s.whatsapp.net']);
+  assert.equal(sheet.rows[0].status, 'INVIATO');
+});
+
+test('già inviato + stato rimesso a DA INVIARE per sbaglio: nessun doppio invio', async () => {
+  const { wa, sheet, sched } = setup([{ date: '17/11/2026 09:00', to: 'Catechisti', text: 'Una volta sola' }]);
+  await sched.tick();
+  sheet.rows[0].status = 'DA INVIARE';
+  await sched.tick();
+  assert.equal(wa.sent.length, 1);
+  assert.equal(sheet.rows[0].status, 'INVIATO');
+});
+
+test('riavvio dopo un guasto a metà invio: DA VERIFICARE, mai doppio invio', async () => {
+  const { wa, sheet, sched, state } = setup([{ date: '17/11/2026 09:00', to: 'Catechisti', text: 'Test', id: 'abc12345', status: 'IN INVIO' }]);
+  state.set('abc12345', { sent: {}, claimedAt: 1 });
+  await sched.tick();
+  assert.equal(wa.sent.length, 0);
+  assert.equal(sheet.rows[0].status, 'DA VERIFICARE');
+});
+
+test('inviato ma foglio non aggiornabile: al giro dopo lo stato viene sistemato, senza rinvio', async () => {
+  const { wa, sheet, sched } = setup([{ date: '17/11/2026 09:00', to: 'Catechisti', text: 'Test' }]);
+  sheet.failUpdates = true;
+  await sched.tick();
+  assert.equal(wa.sent.length, 1);
+  assert.equal(sheet.rows[0].status, 'IN INVIO');
+  sheet.failUpdates = false;
+  await sched.tick();
+  assert.equal(wa.sent.length, 1);
+  assert.equal(sheet.rows[0].status, 'INVIATO');
+});
+
+test('se non riesce a prenotare la riga nel foglio, non invia', async () => {
+  const { wa, sheet, sched } = setup([{ date: '17/11/2026 09:00', to: 'Catechisti', text: 'Test' }]);
+  sheet.claimFails = true;
+  await sched.tick();
+  assert.equal(wa.sent.length, 0);
+  sheet.claimFails = false;
+  await sched.tick();
+  assert.equal(wa.sent.length, 1);
+});
+
+test('riga incompleta o con data errata: solo un avviso nella colonna Esito, stato intatto', async () => {
+  const { wa, sheet, sched } = setup([
+    { date: '17/11/2026 09:00', to: 'Catechisti', text: '' },
+    { date: 'domani', to: 'Catechisti', text: 'Ciao' },
+    { date: '', to: '', text: '' },
+  ]);
+  await sched.tick();
+  assert.equal(wa.sent.length, 0);
+  assert.match(sheet.rows[0].note, /^⚠ manca il testo/);
+  assert.match(sheet.rows[1].note, /^⚠ data\/ora non valida/);
+  assert.ok(sheet.rows.every((r) => r.status === ''));
+  assert.equal(sheet.rows[2].id, ''); // la riga vuota non riceve ID
+
+  sheet.rows[0].text = 'Ora c\'è'; // completata: l'avviso sparisce e parte
+  await sched.tick();
+  assert.equal(wa.sent.length, 1);
+  assert.equal(sheet.rows[0].status, 'INVIATO');
+});
+
+test('destinatario sconosciuto o numero non su WhatsApp: ERRORE con spiegazione', async () => {
+  const { wa, sheet, sched } = setup([
+    { date: '17/11/2026 09:00', to: 'Sconosciuto', text: 'x' },
+    { date: '17/11/2026 09:00', to: '+39 333 1000000', text: 'y' },
+  ]);
+  await sched.tick();
+  assert.equal(wa.sent.length, 0);
+  assert.equal(sheet.rows[0].status, 'ERRORE');
+  assert.match(sheet.rows[0].note, /non trovato/);
+  assert.equal(sheet.rows[1].status, 'ERRORE');
+  assert.match(sheet.rows[1].note, /non risulta su WhatsApp/);
+});
+
+test('WhatsApp non collegato: assegna ID ma non tenta invii e riprova dopo', async () => {
+  const { wa, sheet, sched } = setup([{ date: '17/11/2026 09:00', to: 'Catechisti', text: 'Test' }]);
+  wa.ready = false;
+  await sched.tick();
+  assert.equal(sheet.rows[0].status, '');
+  assert.ok(sheet.rows[0].id);
+  wa.ready = true;
+  await sched.tick();
+  assert.equal(wa.sent.length, 1);
+});
+
+test('ID duplicati (riga copiata): nessun invio finché non si cancella ID nella copia', async () => {
+  const { wa, sheet, sched } = setup([
+    { date: '17/11/2026 09:00', to: 'Catechisti', text: 'Copia', id: 'dup00001' },
+    { date: '17/11/2026 09:00', to: 'Catechisti', text: 'Copia', id: 'dup00001' },
+  ]);
+  await sched.tick();
+  assert.equal(wa.sent.length, 0);
+  sheet.rows[1].id = '';
+  await sched.tick();
+  assert.notEqual(sheet.rows[0].id, sheet.rows[1].id);
+  assert.equal(wa.sent.length, 2);
+});
+
+test('orario inviato nell\'esito e formattazione locale', () => {
+  assert.equal(formatLocal(T('17/11/2026 10:05'), TZ), '17/11/2026 10:05:00');
+});
+
+// ======================= correzioni dalla revisione =======================
+
+const MARIO = { mario: '+39 333 1234567', anna: '+39 334 7654321', luca: '+39 335 1112223' };
+
+test('esito INCERTO (timeout dopo la richiesta): DA VERIFICARE, mai ERRORE, mai rinvio automatico', async () => {
+  const { wa, sheet, sched } = setup([{ date: '17/11/2026 09:00', to: 'Mario; Anna; Luca', text: 'Avviso' }], { rubrica: MARIO });
+  wa.uncertainFor.add('393347654321@s.whatsapp.net'); // Anna: timeout
+  await sched.tick();
+  assert.deepEqual(wa.sent.map((s) => s.jid), ['393331234567@s.whatsapp.net']); // Luca NON tentato dopo l'incerto
+  assert.equal(sheet.rows[0].status, 'DA VERIFICARE');
+  assert.match(sheet.rows[0].note, /ESITO INCERTO per: anna/i);
+  assert.match(sheet.rows[0].note, /controlla su WhatsApp/i);
+  await sched.tick();
+  await sched.tick();
+  assert.equal(wa.sent.length, 1); // nessun rinvio da solo
+
+  // l'utente verifica: NON è arrivato -> DA INVIARE -> parte solo ad Anna e Luca, non a Mario
+  wa.uncertainFor.clear();
+  sheet.rows[0].action = `NON RICEVUTO ${sched.state.get(sheet.rows[0].id).decisionCode}`;
+  await sched.tick();
+  assert.deepEqual(wa.sent.map((s) => s.jid), [
+    '393331234567@s.whatsapp.net',
+    '393347654321@s.whatsapp.net',
+    '393351112223@s.whatsapp.net',
+  ]);
+  assert.equal(sheet.rows[0].status, 'INVIATO');
+});
+
+test('errore CERTO (numero rifiutato prima dell\'invio) resta ERRORE e si può riprovare', async () => {
+  const { wa, sheet, sched } = setup([{ date: '17/11/2026 09:00', to: 'Mario', text: 'x' }], { rubrica: MARIO });
+  wa.failFor.add('393331234567@s.whatsapp.net');
+  await sched.tick();
+  assert.equal(sheet.rows[0].status, 'ERRORE');
+  assert.match(sheet.rows[0].note, /Per riprovare metti DA INVIARE/);
+});
+
+test('programma morto mentre un invio era in volo: al riavvio DA VERIFICARE e nomina il destinatario in volo', async () => {
+  const { wa, sheet, sched, state } = setup([
+    { date: '17/11/2026 09:00', to: 'Catechisti', text: 'Test', id: 'volo0001', status: 'IN INVIO', note: 'in corso · vecchia · 1' },
+  ]);
+  state.set('volo0001', { sent: {}, inflight: 'Catechisti', claimedAt: 1 });
+  await sched.tick();
+  assert.equal(wa.sent.length, 0);
+  assert.equal(sheet.rows[0].status, 'DA VERIFICARE');
+  assert.match(sheet.rows[0].note, /INCERTO per: Catechisti/);
+});
+
+test('DRY_RUN: stato SIMULATO, registro separato: poi l\'invio reale parte normalmente', async () => {
+  const prova = setup([{ date: '17/11/2026 09:00', to: 'Catechisti', text: 'Prova' }], { dryRun: true });
+  await prova.sched.tick();
+  assert.equal(prova.sheet.rows[0].status, 'SIMULATO');
+  assert.match(prova.sheet.rows[0].note, /PROVA/);
+
+  // si passa alla modalità reale: stesso foglio, registro NUOVO (file diverso), l'utente rimette DA INVIARE
+  const reale = setup([], {});
+  reale.sheet.rows = prova.sheet.rows;
+  reale.sheet.rows[0].status = 'DA INVIARE';
+  await reale.sched.tick();
+  assert.equal(reale.wa.sent.length, 1);
+  assert.equal(reale.sheet.rows[0].status, 'INVIATO');
+});
+
+test('lo stesso destinatario scritto in due modi (nome e numero) riceve UN solo messaggio', async () => {
+  const { wa, sheet, sched } = setup([{ date: '17/11/2026 09:00', to: 'Mario; +39 333 1234567; 3331234567', text: 'Una volta' }], { rubrica: MARIO });
+  await sched.tick();
+  assert.equal(wa.sent.length, 1);
+  assert.equal(sheet.rows[0].status, 'INVIATO');
+});
+
+test('prenotazione contesa da un\'altra istanza: non invia', async () => {
+  const { wa, sheet, sched } = setup([{ date: '17/11/2026 09:00', to: 'Catechisti', text: 'Test' }]);
+  sheet.stealClaim = true;
+  await sched.tick();
+  assert.equal(wa.sent.length, 0);
+});
+
+test('prenotazioni senza registro: recupero prudente anche con timestamp futuro, dopo acquisizione esclusiva', async () => {
+  const live = `in corso · altra1 · ${T('17/11/2026 10:00') + 5000}`; // dopo il nostro avvio
+  const dead = `in corso · vecchia · ${T('17/11/2026 10:00') - 5000}`; // prima del nostro avvio
+  const { sheet, sched } = setup([
+    { date: '17/11/2026 09:00', to: 'Catechisti', text: 'A', id: 'live0001', status: 'IN INVIO', note: live },
+    { date: '17/11/2026 09:00', to: 'Catechisti', text: 'B', id: 'dead0001', status: 'IN INVIO', note: dead },
+  ]);
+  await sched.tick();
+  assert.equal(sheet.rows[0].status, 'DA VERIFICARE');
+  assert.equal(sheet.rows[1].status, 'DA VERIFICARE');
+});
+
+// ------------------------------------------------------- lock e config
+
+import { acquireLock } from '../src/lock.js';
+import { loadConfig } from '../src/config.js';
+
+test('lock del sistema operativo: seconda copia bloccata, rilascio senza cancellare file', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wa-lock-'));
+  const file = path.join(dir, 'worker-lock.sqlite');
+  const release = acquireLock(file);
+  assert.throws(() => acquireLock(file), /già in esecuzione/);
+  release();
+  assert.equal(fs.existsSync(file), true);
+  const again = acquireLock(file);
+  assert.throws(() => acquireLock(file), /già in esecuzione/);
+  again();
+});
+
+test('config: senza DRY_RUN esplicito=false il programma NON invia', () => {
+  assert.equal(loadConfig({}).dryRun, true);
+  assert.equal(loadConfig({ DRY_RUN: '' }).dryRun, true);
+  assert.equal(loadConfig({ DRY_RUN: 'true' }).dryRun, true);
+  assert.equal(loadConfig({ DRY_RUN: 'false' }).dryRun, false);
+});

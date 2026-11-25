@@ -1,0 +1,19 @@
+import { createSign } from 'node:crypto';
+let cached;
+export async function sheetValues(env, range='Messaggi!A2:H') {
+  // A single read per minute, without loading Baileys or the full Google SDK.
+  const now=Date.now();
+  if(!cached || cached.until<now) {
+    const c=JSON.parse(env.GOOGLE_SERVICE_ACCOUNT_JSON);
+    const encode=x=>Buffer.from(JSON.stringify(x)).toString('base64url');
+    const jwt=encode({alg:'RS256',typ:'JWT'})+'.'+encode({iss:c.client_email,scope:'https://www.googleapis.com/auth/spreadsheets',aud:'https://oauth2.googleapis.com/token',iat:Math.floor(now/1000),exp:Math.floor(now/1000)+3600});
+    const signature=createSign('RSA-SHA256').update(jwt).sign(c.private_key,'base64url');
+    const r=await fetch('https://oauth2.googleapis.com/token',{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'urn:ietf:params:oauth:grant-type:jwt-bearer',assertion:jwt+'.'+signature}),signal:AbortSignal.timeout(8000)});
+    if(!r.ok) throw new Error('Accesso Google non riuscito');
+    const v=await r.json(); cached={token:v.access_token,until:now+Math.min(v.expires_in*1000,3_300_000)};
+  }
+  const url=`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(env.SHEET_ID)}/values/${encodeURIComponent(range)}?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=SERIAL_NUMBER`;
+  const r=await fetch(url,{headers:{authorization:'Bearer '+cached.token},signal:AbortSignal.timeout(8000)});
+  if(!r.ok) { if(r.status===401) cached=undefined; throw new Error('Lettura Foglio non riuscita'); }
+  return (await r.json()).values || [];
+}

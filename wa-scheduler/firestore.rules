@@ -1,0 +1,7 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // I client web non accedono al coordinatore. Il service account usa IAM.
+    match /{document=**} { allow read, write: if false; }
+  }
+}

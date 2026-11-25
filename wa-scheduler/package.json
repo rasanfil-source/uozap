@@ -1,0 +1,27 @@
+{
+  "name": "wa-scheduler",
+  "version": "2.0.1",
+  "description": "Invio programmato di messaggi WhatsApp da un foglio Google (uso personale)",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=22.16.0"
+  },
+  "scripts": {
+    "start": "node --env-file=.env src/index.js",
+    "gruppi": "node --env-file=.env src/gruppi.js",
+    "test": "node --test --test-timeout=20000 test/*.test.js",
+    "dashboard": "node --env-file=.env src/dashboard.js",
+    "demo": "node src/dashboard.js --demo",
+    "release-owner": "node --env-file=.env src/release-owner.js",
+    "check": "node scripts/check.mjs",
+    "build-preview": "node scripts/build-preview.mjs",
+    "preflight": "node --env-file=.env scripts/preflight.mjs"
+  },
+  "dependencies": {
+    "@googleapis/sheets": "18.1.3",
+    "@whiskeysockets/baileys": "7.0.0-rc14",
+    "pino": "^9.6.0",
+    "qrcode-terminal": "0.12.0"
+  }
+}

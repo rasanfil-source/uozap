@@ -1,0 +1,57 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import http from 'node:http';
+import { createDashboard } from '../src/dashboard.js';
+import { State } from '../src/state.js';
+import { formatLocal } from '../src/util.js';
+
+const cfg = () => ({dataDir:fs.mkdtempSync(path.join(os.tmpdir(),'ritmo-ui-')),timezone:'Europe/Rome',dryRun:true,sheetId:'fake-sheet'});
+async function fixture(t,options={}) {
+  const app=await createDashboard({cfg:cfg(),demo:true,...options});
+  await new Promise(resolve=>app.server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>new Promise(resolve=>app.server.close(resolve)));
+  const base=`http://127.0.0.1:${app.server.address().port}`;
+  return {...app,base,request:(url,init={})=>fetch(base+url,{...init,headers:{'X-WA-Client':'dashboard','Content-Type':'application/json',...(options.token?{Authorization:`Bearer ${options.token}`}:{ }),...init.headers}})};
+}
+test('demo: serve interfaccia e dati fittizi, senza credenziali',async t=>{
+  const f=await fixture(t);const page=await f.request('/');assert.equal(page.status,200);assert.match(await page.text(),/Ogni messaggio/);const state=await(await f.request('/api/state')).json();assert.equal(state.demo,true);assert.equal(state.ready,false);assert.equal(state.rows.length,7);assert.equal(state.sheetUrl,null);
+});
+test('demo: crea messaggio e ripete lo stesso ID senza duplicarlo',async t=>{
+  const f=await fixture(t),id=crypto.randomUUID();const payload={id,date:formatLocal(Date.now()+3600000,'Europe/Rome').slice(0,16),to:'Gruppo prova',text:'Messaggio fittizio'};
+  for(let i=0;i<2;i++)assert.equal((await f.request('/api/messages',{method:'POST',body:JSON.stringify(payload)})).status,200);
+  const state=await(await f.request('/api/state')).json();assert.equal(state.rows.filter(r=>r.id===id).length,1);
+});
+test('demo: date passate, testo vuoto e date ambigue rifiutate',async t=>{
+  const f=await fixture(t);
+  for(const payload of [{date:'01/01/2020 10:00',text:'x'},{date:'25/10/2026 02:30',text:'x'},{date:formatLocal(Date.now()+3600000,'Europe/Rome').slice(0,16),text:''}])assert.equal((await f.request('/api/messages',{method:'POST',body:JSON.stringify({id:crypto.randomUUID(),to:'Prova',...payload})})).status,400);
+});
+test('demo: conferma per destinatario con codice, rifiuta codice vecchio',async t=>{
+  const f=await fixture(t);assert.equal((await f.request('/api/messages/demo-2/decision',{method:'POST',body:JSON.stringify({decision:'RICEVUTO',code:'bad'})})).status,400);
+  assert.equal((await f.request('/api/messages/demo-2/decision',{method:'POST',body:JSON.stringify({decision:'RICEVUTO',code:'abcd1234'})})).status,200);
+  const state=await(await f.request('/api/state')).json();assert.equal(state.rows.find(r=>r.id==='demo-2').status,'DA INVIARE');
+});
+test('protezione origine e DNS rebinding: richieste estranee bloccate',async t=>{
+  const f=await fixture(t);
+  assert.equal((await f.request('/api/state',{headers:{Origin:'https://evil.example'}})).status,403);
+  const status=await new Promise(resolve=>{http.get(f.base+'/api/state',{headers:{Host:'evil.example','X-WA-Client':'dashboard'}},res=>{res.resume();resolve(res.statusCode);});});
+  assert.equal(status,403);
+  assert.equal((await fetch(f.base+'/api/state')).status,403);
+});
+test('risorse statiche: CSP restrittiva e nessuna esposizione di file privati',async t=>{
+  const f=await fixture(t);const response=await f.request('/');assert.match(response.headers.get('content-security-policy'),/frame-ancestors 'none'/);
+  for(const resource of ['/.env','/secrets/service-account.json','/data/state.json'])assert.equal((await f.request(resource)).status,404);
+});
+test('dashboard reale: token richiesto prima di leggere il foglio',async t=>{
+  let reads=0;const token='test-token-'.repeat(5);const sheet={async readMessages(){reads++;return {rows:[]};},async readRubrica(){return new Map();}};
+  const f=await fixture(t,{demo:false,token,sheet});assert.equal((await f.request('/api/state',{headers:{Authorization:'Bearer wrong'}})).status,401);assert.equal(reads,0);assert.equal((await f.request('/api/state')).status,200);assert.equal(reads,1);
+});
+test('append reale con risposta persa non viene ritentata automaticamente',async t=>{
+  let appends=0;const token='test-token-'.repeat(5),settings=cfg();const sheet={async readMessages(){return {rows:[]};},async readRubrica(){return new Map();},async appendMessage(){appends++;throw new Error('risposta persa');}};
+  const f=await fixture(t,{demo:false,cfg:settings,token,sheet});const payload={id:crypto.randomUUID(),date:formatLocal(Date.now()+3600000,'Europe/Rome').slice(0,16),to:'Prova',text:'Test'};
+  for(let i=0;i<2;i++)assert.equal((await f.request('/api/messages',{method:'POST',body:JSON.stringify(payload)})).status,400);
+  assert.equal(appends,1);assert.ok(new State(path.join(settings.dataDir,'dashboard-requests.json')).get(payload.id));
+});

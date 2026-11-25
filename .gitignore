@@ -1,0 +1,15 @@
+/release-*/
+/review*/
+/*.zip
+/*.sha256
+node_modules/
+.netlify/
+.env
+.env.*
+!.env.example
+secrets/
+data/
+/deployment/*.jpg
+/deployment/*.pub
+/deployment/ocr-local/
+/deployment/verification-*.json

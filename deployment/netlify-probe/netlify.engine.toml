@@ -1,0 +1,11 @@
+[build]
+  publish = "engine-public"
+  functions = "engine-functions"
+[functions]
+  node_bundler = "esbuild"
+  external_node_modules = ["@googleapis/sheets", "qrcode-terminal"]
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Robots-Tag = "noindex, nofollow"
+    Content-Security-Policy = "default-src 'none'; frame-ancestors 'none'"

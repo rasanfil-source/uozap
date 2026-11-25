@@ -1,0 +1,23 @@
+[Unit]
+Description=Ritmo dashboard privata su localhost
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/etc/ritmo/service-account.json
+
+[Service]
+Type=simple
+User=ritmo
+Group=ritmo
+WorkingDirectory=/opt/ritmo
+ExecStart=/usr/bin/node --env-file=/etc/ritmo/ritmo.env src/dashboard.js
+Restart=on-failure
+RestartSec=10
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/ritmo
+
+[Install]
+WantedBy=multi-user.target

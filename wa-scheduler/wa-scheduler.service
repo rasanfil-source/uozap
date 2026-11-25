@@ -1,0 +1,29 @@
+# Servizio systemd. Adatta User e percorsi (su Ubuntu di Oracle l'utente è "ubuntu", su Oracle Linux "opc").
+# Installazione:
+#   sudo cp wa-scheduler.service /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now wa-scheduler
+#   journalctl -u wa-scheduler -f        (per vedere il log)
+
+[Unit]
+Description=Invio programmato messaggi WhatsApp (uso personale)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/home/ubuntu/wa-scheduler
+ExecStart=/usr/bin/node --env-file=/home/ubuntu/wa-scheduler/.env src/index.js
+# Riparte sempre (anche dopo un'uscita "pulita" del guardiano di connessione)...
+Restart=always
+RestartSec=10
+# ...tranne quando WhatsApp ha scollegato il dispositivo (codice 78): serve un nuovo abbinamento a mano
+RestartPreventExitStatus=78
+TimeoutStopSec=100
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,25 @@
+import {api,token,panelId} from './netlify-admin.mjs';
+import {getStore} from './netlify-probe/node_modules/@netlify/blobs/dist/main.js';
+import {readFile} from 'node:fs/promises';
+const engine=JSON.parse(await readFile(new URL('./engine.json',import.meta.url),'utf8'));
+const source=name=>getStore({name,siteID:panelId,token,consistency:'strong',region:'eu-central-1'});
+const target=name=>getStore({name,siteID:engine.id,token,consistency:'strong',region:'eu-central-1'});
+const marker='retired-to:'+engine.id;
+const session=source('your-google-project-session');
+const current=await session.get('locks/ritmo');
+if(current!==marker){const claimed=await session.set('locks/ritmo',marker,{onlyIfNew:true});if(!claimed.modified)throw new Error('Sessione ancora in uso: migrazione rinviata');}
+const cfg=await target('ritmo-control').get('settings',{type:'json'});
+if(cfg && !cfg.paused) throw new Error('Sospendere il nuovo worker prima della migrazione');
+let count=0;
+for(const name of ['your-google-project-session','ritmo-message-journal','ritmo-pairing-notices']) {
+  const from=source(name),to=target(name);
+  for await(const page of from.list({paginate:true})) for(const blob of page.blobs){
+    if(blob.key.startsWith('locks/'))continue;
+    const record=await from.get(blob.key);const existing=await to.get(blob.key);
+    if(existing!==null && existing!==record)throw new Error('Destinazione contiene uno stato diverso: nessuna sovrascrittura');
+    if(existing===null){const result=await to.set(blob.key,record,{onlyIfNew:true});if(!result.modified)throw new Error('Conflitto durante copia');}
+    if(await to.get(blob.key)!==record)throw new Error('Verifica copia fallita');count++;
+  }
+}
+await target('ritmo-control').setJSON('settings',{paused:true,dryRun:true});
+console.log(JSON.stringify({encryptedRecordsCopied:count,oldWorkerLocked:true,newWorkerPaused:true}));

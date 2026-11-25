@@ -1,0 +1,72 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { GoogleSheet } from '../src/sheet.js';
+
+test('worker cloud: usa il segreto in memoria e limita lo scope a Fogli', () => {
+  const credentialsJson = JSON.stringify({ project_id: 'test-project', client_email: 'worker@example.test', private_key: 'fake' });
+  const sheet = new GoogleSheet({ sheetId: 'test' }, {}, { credentialsJson, sheetsOnly: true });
+  assert.equal(sheet.projectId, 'test-project');
+  assert.deepEqual(sheet.authClient.scopes, ['https://www.googleapis.com/auth/spreadsheets']);
+  assert.throws(() => new GoogleSheet({}, {}, { credentialsJson: 'malformed-secret' }), {
+    message: 'Chiave Google non leggibile',
+  });
+});
+
+function fixture() {
+  const file=path.join(fs.mkdtempSync(path.join(os.tmpdir(),'ritmo-sheet-')),'key.json');fs.writeFileSync(file,JSON.stringify({project_id:'fake-project',client_email:'fake@example.test',private_key:'unused'}));
+  const sheet=new GoogleSheet({keyFile:file,sheetId:'test',tabs:{messages:'Messaggi',contacts:'Rubrica',groups:'Gruppi'}},{info(){}});
+  return sheet;
+}
+test('adattatore Google: rilettura comprende testo, destinatari, ID e azione',async()=>{
+  const s=fixture();s.api={spreadsheets:{values:{get:async()=>({data:{values:[['17/11/2026 10:00','Mario','Testo','IN INVIO','token','abc','RICEVUTO 1234abcd']]}})}}};const row=await s.get('abc');assert.equal(row.text,'Testo');assert.equal(row.to,'Mario');assert.equal(row.action,'RICEVUTO 1234abcd');assert.equal(row.row,2);
+});
+test('adattatore Google: legge e valida il sondaggio in colonna H',async()=>{
+  const s=fixture();s.api={spreadsheets:{values:{get:async()=>({data:{values:[['17/11/2026 10:00','Mario','Quale?','IN PROGRAMMA','','id','',JSON.stringify({name:'Quale?',values:['A','B'],selectableCount:2})]]}})}}};const row=await s.get('id');assert.equal(row.poll.selectableCount,2);assert.equal(row.poll.values[1],'B');
+});
+test('adattatore Google: ID duplicati impediscono scritture per ID',async()=>{
+  const s=fixture();let writes=0;s.api={spreadsheets:{values:{get:async()=>({data:{values:[['abc'],['abc']]}}),batchUpdate:async()=>writes++}}};await assert.rejects(s.update('abc',{status:'IN INVIO'}),/duplicato/);assert.equal(writes,0);
+});
+for (const move of ['before-bind','after-check']) {
+  test('scrittura per ID con spostamento ' + move, async () => {
+    const sheet=fixture();
+    const rows = [['','','Testo','','','abc'],['','','Altro','','','xyz']];
+    let bound, released=false;
+    sheet.api={spreadsheets:{
+      get:async()=>({data:{sheets:[{properties:{title:'Messaggi',sheetId:7}}]}}),
+      batchUpdate:async ({requestBody:{requests:[request]}})=>{
+        if (request.deleteDeveloperMetadata) { released=true; return {}; }
+        if (move==='before-bind') rows.reverse();
+        const range=request.createDeveloperMetadata.developerMetadata.location.dimensionRange;
+        bound=rows[range.startIndex-1];
+        return {data:{replies:[{createDeveloperMetadata:{developerMetadata:{metadataId:42}}}]}};
+      },
+      values:{
+        get:async()=>({data:{values:rows.map(r=>[r[5]])}}),
+        batchGetByDataFilter:async()=>({data:{valueRanges:[{valueRange:{values:[[...bound]]}}]}}),
+        batchUpdateByDataFilter:async ({requestBody:{data:[write]}})=>{
+          rows.reverse();
+          assert.equal(write.dataFilter.developerMetadataLookup.metadataId,42);
+          write.values[0].forEach((v,i)=>{if(v!==null) bound[i]=v;});
+          return {data:{totalUpdatedRows:1}};
+        }
+      }
+    }};
+    assert.equal(await sheet.update('abc',{action:'RICEVUTO 1234abcd'}),move==='after-check');
+    assert.equal(rows.find(r=>r[5]==='xyz')[6],undefined);
+    assert.equal(rows.find(r=>r[5]==='abc')[6],move==='after-check'?'RICEVUTO 1234abcd':undefined);
+    assert.equal(rows.find(r=>r[5]==='abc')[2],'Testo');
+    assert.ok(released);
+  });
+}
+test('adattatore Google: append senza retry automatico dopo errore di rete',async()=>{
+  const s=fixture();let writes=0;s.api={spreadsheets:{values:{append:async()=>{writes++;throw Object.assign(new Error('timeout'),{code:'ETIMEDOUT'});}}}};await assert.rejects(s.appendMessage({id:'abc',date:'x',to:'y',text:'z'}),/timeout/);assert.equal(writes,1);
+});
+test('adattatore Google: sondaggio aggiunge H senza modificare l’append dei messaggi',async()=>{
+  const s=fixture();const writes=[];s.api={spreadsheets:{values:{get:async()=>({data:{values:[['']]}}),update:async options=>writes.push(['header',options]),append:async options=>writes.push(['row',options])}}};await s.appendMessage({id:'poll-id',date:'x',to:'gruppo',text:'Quale?',poll:{name:'Quale?',values:['A','B']}});assert.equal(writes[0][1].range,'Messaggi!H1');assert.equal(writes[1][1].range,'Messaggi!A:H');assert.equal(JSON.parse(writes[1][1].requestBody.values[0][7]).selectableCount,2);
+});
+test('migrazione foglio: G occupata viene segnalata senza sovrascriverla',async()=>{
+  const s=fixture();let writes=0;s.api={spreadsheets:{get:async()=>({data:{sheets:['Messaggi','Rubrica','Gruppi'].map(title=>({properties:{title}}))}}),values:{get:async()=>({data:{values:[['Dati personali']]}}),update:async()=>writes++}}};await assert.rejects(s.ensureTabs(),/colonna G è occupata/);assert.equal(writes,0);
+});

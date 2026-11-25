@@ -1,0 +1,25 @@
+[Unit]
+Description=Ritmo WhatsApp scheduler
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/etc/ritmo/service-account.json
+
+[Service]
+Type=simple
+User=ritmo
+Group=ritmo
+WorkingDirectory=/opt/ritmo
+ExecStart=/usr/bin/node --env-file=/etc/ritmo/ritmo.env src/index.js
+Restart=always
+RestartSec=10
+RestartPreventExitStatus=78
+TimeoutStopSec=100
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/ritmo
+
+[Install]
+WantedBy=multi-user.target
