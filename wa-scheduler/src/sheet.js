@@ -23,12 +23,15 @@ export class GoogleSheet {
     } catch (e) {
       throw new Error(e.code === 'ENOENT' ? 'File della chiave Google assente' : 'Chiave Google non leggibile');
     }
-    const client = new auth.GoogleAuth({
+    const client = sheetsOnly ? new auth.JWT({
+      email: credentials.client_email, key: credentials.private_key,
+      scopes: ['https://www.googleapis.com/auth/spreadsheets'],
+    }) : new auth.GoogleAuth({
       credentials,
-      scopes: sheetsOnly ? ['https://www.googleapis.com/auth/spreadsheets'] :
+      scopes:
         ['https://www.googleapis.com/auth/spreadsheets', 'https://www.googleapis.com/auth/datastore'],
     });
-    this.authClient = client;
+    this.authClient = sheetsOnly ? { getClient: async () => client } : client;
     this.projectId = cfg.googleProjectId || credentials.project_id;
     this.api = sheets({ version: 'v4', auth: client, timeout: 20000, retry: false });
     this.id = cfg.sheetId;

@@ -1,3 +1,16 @@
+import {migrate,legacy,parseLists,revision,ListError,LIMIT} from '../sheet-lists.mjs';
+async function sheetClient(){
+  const {GoogleSheet}=await import('../../../wa-scheduler/src/sheet.js');
+  return new GoogleSheet({sheetId:process.env.SHEET_ID},{},{credentialsJson:process.env.GOOGLE_SERVICE_ACCOUNT_JSON,sheetsOnly:true}).api.spreadsheets;
+}
+async function contacts(){
+  const source=await controls().get('lists',{type:'json'})||{};
+  if(!Number.isInteger(source._sheetId))return legacy(source);
+  const api=await sheetClient();
+  const result=await api.values.batchGetByDataFilter({spreadsheetId:process.env.SHEET_ID,requestBody:{valueRenderOption:'FORMULA',dataFilters:[{gridRange:{sheetId:source._sheetId,startColumnIndex:0,endColumnIndex:4}}]}});
+  return parseLists(result.data.valueRanges?.[0]?.valueRange?.values||[]);
+}
+import {snapshot,summary,reset} from '../economy.mjs';
 import { verifyMachine, engineRequest } from '../machine-auth.mjs';
 import { controls, settings, store, sessionKey } from '../engine-state.mjs';
 import { sheetValues } from '../lite-sheet.mjs';
@@ -15,16 +28,23 @@ export default async function(request,context) {
   if(raw.length>MAX_FORM_BYTES || !verifyMachine(request,raw,process.env.RITMO_MACHINE_KEY)) return new Response(null,{status:404,headers});
   try {
     if(request.method==='GET') {
-      const [cfg,clock,health,rows]=await Promise.all([settings(),controls().get('clock',{type:'json'}),controls().get('health',{type:'json'}),sheetValues(process.env)]);
+      const [cfg,clock,health,rows,gate]=await Promise.all([settings(),controls().get('clock',{type:'json'}),controls().get('health',{type:'json'}),sheetValues(process.env).catch(()=>null),snapshot(controls())]);
       const sealed=await store('ritmo-pairing-notices').get('current');
       let pairing=sealed?JSON.parse(sessionEnvelope(await sessionKey(),'pairing-notice').open(sealed).toString()):{status:'waiting'};
       if(pairing.qr && pairing.expiresAt<Date.now()) pairing={status:'awaiting-refresh'};
       const lists = await controls().get('lists', {type:'json'}) || {};
-      return Response.json({settings:cfg,clock,health,rows,pairing,lists:Object.keys(lists),sheetId:process.env.SHEET_ID},{headers});
+      return Response.json({settings:cfg,clock,health,rows:rows||[],sheetError:!rows,economy:summary(gate.state),pairing,listSheet:lists._sheetId??null,lists:Number.isInteger(lists._sheetId)?[]:Object.keys(lists),sheetId:process.env.SHEET_ID},{headers});
     }
     if(request.method!=='POST') return new Response(null,{status:405,headers});
     const data=JSON.parse(raw);
-    if(data.action==='settings') {
+    if(data.action==='migrate-list'){
+      return Response.json(await migrate(controls(),await sheetClient(),process.env.SHEET_ID),{headers});
+    } else if(data.action==='catalog'){
+      const lists=await contacts();
+      return Response.json({catalog:Object.entries(lists).map(([name,n])=>({name,count:n.length,revision:revision(n)}))},{headers});
+    } else if(data.action==='reset-auto'){
+      if(!await reset(controls()))return new Response(null,{status:400,headers});
+    } else if(data.action==='settings') {
       if(typeof data.paused!=='boolean'||typeof data.dryRun!=='boolean') return new Response(null,{status:400,headers});
       await controls().setJSON('settings',{paused:data.paused,dryRun:data.dryRun});
     } else if (data.action === 'save-list') {
@@ -32,14 +52,16 @@ export default async function(request,context) {
       const entries = typeof data.recipients === 'string' ? splitRecipients(data.recipients) : [];
       const numbers = entries.map(entry => /^\+[\d ().-]+$/.test(entry) && normalizePhone(entry, '39'));
       if (!/^[\p{L}\p{N}][\p{L}\p{N} _-]{0,59}$/u.test(name) || !numbers.length
-        || numbers.length > 500 || numbers.some(number => !number)) {
+        || new Set(numbers).size > LIMIT || numbers.some(number => !number)) {
         return new Response(null,{status:400,headers});
       }
       if (!await saveList(controls(), name, [...new Set(numbers)].map(number => '+' + number))) {
         return new Response(null,{status:400,headers});
       }
     } else if(data.action==='add') {
-      const lists = data.list ? await controls().get('lists', {type:'json'}) || {} : {};
+      const lists = data.list ? await contacts() : {};
+      if(data.list && (!Object.hasOwn(lists,data.list)||data.revision!==revision(lists[data.list])))
+        throw new ListError('Lista cambiata. Riapri la composizione e controlla i destinatari.');
       const to = data.list && Object.hasOwn(lists, data.list) ? lists[data.list].join('; ')
         : !data.list && typeof data.to === 'string' ? data.to.trim() : '';
       if(typeof data.date!=='string'||parseSheetDate(data.date,'Europe/Rome')===null || !to || to.length>12000
@@ -66,5 +88,5 @@ export default async function(request,context) {
       if(r.status!==202) throw new Error('Worker non disponibile');
     } else return new Response(null,{status:400,headers});
     return Response.json({ok:true},{headers});
-  } catch { return Response.json({error:'Operazione non completata. Controlla lo stato prima di riprovare.'},{status:503,headers}); }
+  } catch (e) { if(e instanceof ListError)return Response.json({error:e.message},{status:409,headers});return Response.json({error:'Operazione non completata. Controlla lo stato prima di riprovare.'},{status:503,headers}); }
 }

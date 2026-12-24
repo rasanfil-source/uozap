@@ -12,9 +12,10 @@ export default async function(request,context) {
     if(request.method==='POST') {
       const raw=await request.text(); if(raw.length>MAX_FORM_BYTES) return new Response(null,{status:413,headers});
       data=JSON.parse(raw);
-      if(!['add','settings','pair','restore','save-list'].includes(data.action)) return new Response(null,{status:400,headers});
+      if(!['add','settings','pair','restore','save-list','reset-auto','catalog','migrate-list'].includes(data.action)) return new Response(null,{status:400,headers});
     }
     const response=await engineRequest(process.env.RITMO_ENGINE_URL,process.env.RITMO_MACHINE_KEY,'/.netlify/functions/control',data);
+    if(response.status===409)return Response.json({error:(await response.json()).error},{status:409,headers});
     if(response.status===400) return Response.json({error:'Controlla i campi, il formato dei numeri o il file allegato.'},{status:400,headers});
     if(!response.ok) return Response.json({error:'Servizio temporaneamente non disponibile. Controlla il foglio prima di ripetere una modifica.'},{status:503,headers});
     const result=await response.json();

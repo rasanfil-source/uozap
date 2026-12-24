@@ -1,0 +1,60 @@
+import {normalizePhone} from '../../wa-scheduler/src/util.js';
+import {randomInt,createHash} from 'node:crypto';
+export const LIMIT=256;
+const columns=['Lista','Telefono','Nome','Attivo'];
+export class ListError extends Error {}
+export function parseLists(values){
+  if(!columns.every((key,i)=>values[0]?.[i]===key))throw new ListError('Intestazioni non valide nel foglio Liste.');
+  const lists=new Map(),names=new Map();
+  for(const [i,row] of values.entries()){
+    if(!i||!row.some(v=>String(v??'').trim()))continue;
+    const name=String(row[0]??'').trim(),phone=String(row[1]??'').trim();
+    const key=name.toLocaleLowerCase('it');
+    if(!/^[\p{L}\p{N}][\p{L}\p{N} _-]{0,59}$/u.test(name)||names.has(key)&&names.get(key)!==name)
+      throw new ListError('Nome lista non valido o ambiguo alla riga '+(i+1));
+    names.set(key,name);
+    const active=String(row[3]??'').trim().toUpperCase();
+    if(['NO','FALSE','FALSO'].includes(active))continue;
+    if(!['SI','SÌ','TRUE','VERO'].includes(active))throw new ListError('Indica SI o NO alla riga '+(i+1));
+    const digits=/^\+[1-9][\d ().-]*$/.test(phone)&&normalizePhone(phone);
+    if(!digits)throw new ListError('Numero internazionale non valido alla riga '+(i+1));
+    if(!lists.has(name))lists.set(name,new Set());
+    const set=lists.get(name);set.add('+'+digits);
+    if(set.size>LIMIT)throw new ListError('Oltre 256 contatti attivi alla riga '+(i+1)+'. Nessun invio.');
+  }
+  return Object.fromEntries([...lists].map(([k,set])=>[k,[...set]]));
+}
+export function legacy(source){
+  return parseLists([columns,...Object.entries(source).flatMap(([k,arr])=>arr.map(n=>[k,n,'','SI']))]);
+}
+export function revision(numbers){
+  return createHash('sha256').update(JSON.stringify([...numbers].sort())).digest('hex');
+}
+export async function migrate(db,api,spreadsheetId){
+  const record=await db.getWithMetadata('lists',{type:'json'});
+  const src=record?.data||{};
+  if(!record?.etag||Object.keys(src).length!==1||!/^cineforum$/i.test(Object.keys(src)[0]))
+    throw new ListError('Serve una sola lista di origine Cineforum nel motore.');
+  const name=Object.keys(src)[0],numbers=legacy(src)[name];
+  if(!numbers?.length)throw new ListError('Lista vuota.');
+  const meta=await api.get({spreadsheetId,fields:'sheets(properties(sheetId,title))'});
+  const existing=meta.data.sheets.find(s=>s.properties.title==='Liste');
+  const sheetId=existing?.properties.sheetId??randomInt(1,2147483647);
+  const rows=[columns,...numbers.map(n=>[name,n,'','SI'])];
+  if(!existing){
+    const range={sheetId,startRowIndex:1,endRowIndex:1000,startColumnIndex:1,endColumnIndex:2};
+    await api.batchUpdate({spreadsheetId,requestBody:{requests:[
+      {addSheet:{properties:{sheetId,title:'Liste',gridProperties:{frozenRowCount:1,rowCount:1000,columnCount:4}}}},
+      {repeatCell:{range,cell:{userEnteredFormat:{numberFormat:{type:'TEXT'}}},fields:'userEnteredFormat.numberFormat'}},
+      {updateCells:{start:{sheetId,rowIndex:0,columnIndex:0},rows:rows.map(r=>({values:r.map(stringValue=>({userEnteredValue:{stringValue}}))})),fields:'userEnteredValue'}},
+      {setDataValidation:{range:{...range,startColumnIndex:3,endColumnIndex:4},rule:{condition:{type:'ONE_OF_LIST',values:['SI','NO'].map(userEnteredValue=>({userEnteredValue}))},strict:true,showCustomUi:true}}},
+      {updateDimensionProperties:{range:{sheetId,dimension:'COLUMNS',startIndex:0,endIndex:4},properties:{pixelSize:185},fields:'pixelSize'}}
+    ]}});
+  }
+  const check=(await api.values.get({spreadsheetId,range:"'Liste'!A:D",valueRenderOption:'FORMULA'})).data.values||[];
+  if(check.length!==rows.length||rows.some((r,i)=>r.some((v,j)=>v!==(check[i]?.[j]??''))))
+    throw new ListError('Il foglio Liste non coincide con Cineforum. Nessuna sovrascrittura.');
+  const result=await db.setJSON('lists',{_sheetId:sheetId,_archive:src},{onlyIfMatch:record.etag});
+  if(!result.modified)throw new ListError('Origine cambiata. Verifica le liste prima di riprovare.');
+  return {count:numbers.length,sheetId};
+}
