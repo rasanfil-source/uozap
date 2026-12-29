@@ -1,4 +1,5 @@
 [build]
+  command = "node mobile-entry.mjs"
   publish = "public"
   functions = "panel-functions"
 [functions]
