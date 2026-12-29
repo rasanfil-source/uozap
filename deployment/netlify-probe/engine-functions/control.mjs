@@ -24,20 +24,33 @@ import { normalizePoll } from '../../../wa-scheduler/src/poll.js';
 import { messageId } from '../../../wa-scheduler/src/message-id.js';
 import { saveList } from '../save-list.mjs';
 const headers={'cache-control':'no-store','x-content-type-options':'nosniff'};
+async function pairingNotice(){
+      const sealed=await store('ritmo-pairing-notices').get('current');
+      let pairing=sealed?JSON.parse(sessionEnvelope(await sessionKey(),'pairing-notice').open(sealed).toString()):{status:'waiting'};
+      if(pairing.qr && pairing.expiresAt<Date.now()) pairing={status:'awaiting-refresh',at:pairing.at};
+      if(pairing.status==='connecting' && Date.now()-pairing.at>100000) pairing={status:'failed',at:pairing.at};
+      if(pairing.status==='awaiting-refresh' && Date.now()-pairing.at>100000) pairing={status:'failed',at:pairing.at};
+      return pairing;
+}
 export default async function(request,context) {
   const raw=request.method==='POST'?await request.text():'';
   if(raw.length>MAX_FORM_BYTES || !verifyMachine(request,raw,process.env.RITMO_MACHINE_KEY)) return new Response(null,{status:404,headers});
   try {
     if(request.method==='GET') {
       const [cfg,clock,health,rows,gate]=await Promise.all([settings(),controls().get('clock',{type:'json'}),controls().get('health',{type:'json'}),sheetValues(process.env).catch(()=>null),snapshot(controls())]);
-      const sealed=await store('ritmo-pairing-notices').get('current');
-      let pairing=sealed?JSON.parse(sessionEnvelope(await sessionKey(),'pairing-notice').open(sealed).toString()):{status:'waiting'};
-      if(pairing.qr && pairing.expiresAt<Date.now()) pairing={status:'awaiting-refresh'};
+      const pairing=await pairingNotice();
+      const lastWake=await controls().get('alarm-last-wake',{type:'json'});
+      const alarm={lastWake:lastWake?.at,configured:Boolean(process.env.RITMO_ALARM_URL && process.env.RITMO_ALARM_KEY)};
       const lists = await controls().get('lists', {type:'json'}) || {};
-      return Response.json({settings:cfg,clock,health,rows:rows||[],sheetError:!rows,economy:summary(gate.state),pairing,listSheet:lists._sheetId??null,lists:Number.isInteger(lists._sheetId)?[]:Object.keys(lists),sheetId:process.env.SHEET_ID},{headers});
+      return Response.json({settings:cfg,clock,health,alarm,rows:rows||[],sheetError:!rows,economy:summary(gate.state),pairing,listSheet:lists._sheetId??null,lists:Number.isInteger(lists._sheetId)?[]:Object.keys(lists),sheetId:process.env.SHEET_ID},{headers});
     }
     if(request.method!=='POST') return new Response(null,{status:405,headers});
     const data=JSON.parse(raw);
+    if(data.action==='pair-status'){
+      const pairing=await pairingNotice();
+      const health=await controls().get('health',{type:'json'});
+      return Response.json({pairing,health},{headers});
+    }
     if(data.action==='migrate-list'){
       return Response.json(await migrate(controls(),await sheetClient(),process.env.SHEET_ID),{headers});
     } else if(data.action==='catalog'){
@@ -51,7 +64,7 @@ export default async function(request,context) {
     } else if (data.action === 'save-list') {
       const name = typeof data.name === 'string' ? data.name.trim() : '';
       const entries = typeof data.recipients === 'string' ? splitRecipients(data.recipients) : [];
-      const numbers = entries.map(entry => /^\+[\d ().-]+$/.test(entry) && normalizePhone(entry, '39'));
+      const numbers = entries.map(entry => /^\+[1-9][\d ().-]*$/.test(entry) && normalizePhone(entry, '39'));
       if (!/^[\p{L}\p{N}][\p{L}\p{N} _-]{0,59}$/u.test(name) || !numbers.length
         || new Set(numbers).size > LIMIT || numbers.some(number => !number)) {
         return new Response(null,{status:400,headers});
@@ -65,7 +78,7 @@ export default async function(request,context) {
         throw new ListError('Lista cambiata. Riapri la composizione e controlla i destinatari.');
       const to = data.list && Object.hasOwn(lists, data.list) ? lists[data.list].join('; ')
         : !data.list && typeof data.to === 'string' ? data.to.trim() : '';
-      if(typeof data.date!=='string'||parseSheetDate(data.date,'Europe/Rome')===null || !to || to.length>12000
+      if(typeof data.date!=='string'||!(parseSheetDate(data.date,'Europe/Rome')>Date.now()) || !to || to.length>12000
         || typeof data.text!=='string' || (!data.text.trim() && !data.attachment) || data.text.length>4000) return new Response(null,{status:400,headers});
       let file;
       if (data.attachment) {
@@ -81,7 +94,15 @@ export default async function(request,context) {
       const { GoogleSheet }=await import('../../../wa-scheduler/src/sheet.js');
       const sheet=new GoogleSheet({sheetId:process.env.SHEET_ID,tabs:{messages:'Messaggi',contacts:'Rubrica',groups:'Gruppi'}},{info(){},warn(){}},{credentialsJson:process.env.GOOGLE_SERVICE_ACCOUNT_JSON,sheetsOnly:true});
       const simulation = data.simulation === true || (await settings()).dryRun;
-      const id = messageId(randomUUID(), {file,poll,simulation});
+      // A retry after a lost response must not append a second live message.
+      const requestId=data.requestId ?? randomUUID();
+      if(typeof requestId!=='string' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(requestId))
+        return new Response(null,{status:400,headers});
+      const id = messageId(requestId, {file,poll,simulation});
+      if(data.requestId){
+        const claim=await controls().setJSON('drafts/'+requestId,{at:Date.now()},{onlyIfNew:true});
+        if(!claim.modified)throw new ListError('Salvataggio già tentato. Controlla il foglio e verifica la presenza della riga prima di creare una nuova programmazione.');
+      }
       if (file) await attachmentStore(store('ritmo-attachments'), await sessionKey()).save(id, file);
       await sheet.appendMessage({date:data.date,to,text:poll?.name ?? data.text,id,poll});
     } else if(data.action==='pair'||data.action==='restore') {

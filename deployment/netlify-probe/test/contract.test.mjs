@@ -15,7 +15,9 @@ test('timer, dispatch firmato, blocco e riarmo dal pannello con Fogli offline',a
     }};
   globalThis.rows=()=>[['24/12/2026 00:00','demo','ciao','','','abc']];
   globalThis.work=()=>{starts++;throw Error('WhatsApp scollegato')};
-  const mocks={'@netlify/blobs':'export const getStore=()=>globalThis.memory;export const listStores=async()=>({stores:globalThis.stores})','qrcode':'export default {}',
+  let appends=0;
+  globalThis.append=()=>{appends++};
+  const mocks={'../../../wa-scheduler/src/sheet.js':'export class GoogleSheet{async appendMessage(){globalThis.append()}}','@netlify/blobs':'export const getStore=()=>globalThis.memory;export const listStores=async()=>({stores:globalThis.stores})','qrcode':'export default {}',
     'pino':'export default ()=>({})','@whiskeysockets/baileys':'export const BufferJSON={}',
     '../lite-sheet.mjs':'export const sheetValues=async()=>globalThis.rows()',
     './lite-sheet.mjs':'export const sheetValues=async()=>globalThis.rows()',
@@ -59,10 +61,20 @@ test('timer, dispatch firmato, blocco e riarmo dal pannello con Fogli offline',a
   assert.equal((await wake(process.env.RITMO_MACHINE_KEY)).status,404);
   const alarm=await (await wake(process.env.RITMO_ALARM_KEY)).json();
   assert.equal(alarm.next,0);
+  assert.equal((await (await call()).json()).alarm.lastWake,now);
+  const light=await (await call({action:'pair-status'})).json();
+  assert.equal(light.pairing.status,'waiting');
+  assert.equal(light.rows,undefined);
+  assert.equal((await call({action:'add',date:'2020-12-29 12:00',to:'demo',text:'demo'})).status,400);
+  assert.equal((await call({action:'save-list',name:'Demo',recipients:'+00000000'})).status,400);
   assert.equal(alarm.alerts.events[0].status,'SOSPENSIONE');
   assert.equal((await call({action:'reset-auto'},'https://wrong.invalid')).status,404);
   assert.equal((await call({action:'reset-auto'})).status,200);
   assert.equal((await call({action:'reset-auto'})).status,400);
+  const draft={action:'add',requestId:'00000000-0000-4000-8000-000000000001',date:'27/12/2026 15:00',to:'demo',text:'demo'};
+  assert.equal((await call(draft)).status,200);
+  assert.equal((await call(draft)).status,409);
+  assert.equal(appends,1);
   assert.equal(boot,1);assert.equal(starts,4);
 });
 test('Fogli usa JWT con autorizzazione limitata e senza retry SDK',async t=>{

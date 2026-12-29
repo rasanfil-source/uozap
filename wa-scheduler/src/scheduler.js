@@ -76,6 +76,11 @@ export class Scheduler {
         await this.#finish(r, 'SIMULATO', 'Riga creata in simulazione. Nessun invio reale.');
         continue;
       }
+      // A stale row needs no WhatsApp session, even during an outage.
+      if (this.now() - (previous?.resumeAt || when) > this.cfg.maxLateMs) {
+        await this.#process({ ...r, when, recipients: splitRecipients(r.to) }, true);
+        continue;
+      }
       due.push({ ...r, when, recipients: splitRecipients(r.to) });
     }
     if (!due.length || !this.wa.isReady()) return;
@@ -86,7 +91,7 @@ export class Scheduler {
     due.sort((a, b) => a.when - b.when || a.row - b.row);
     let claimFailed = false;
     for (const r of due) {
-      if (this.stopping) break;
+      if (this.stopping) { this.cfg.eligible?.defer?.(r); continue; }
       if (await this.#process(r) === false) claimFailed = true;
     }
     if (claimFailed && this.cfg.reportClaimFailures) throw Object.assign(new Error('Prenotazione sul foglio non riuscita'), { code: 'SHEET_CLAIM' });
@@ -108,7 +113,7 @@ export class Scheduler {
       const action = String(r.action || '').trim();
       const match = action.match(/^(RICEVUTO|NON RICEVUTO) ([a-f0-9]{8})$/);
       if (match && match[2] === st.decisionCode && st.inflight && st.inflightJid) {
-        const sent = { ...st.sent };
+        const sent = Object.assign(Object.create(null), st.sent);
         const jids = { ...st.jids };
         if (match[1] === 'RICEVUTO') {
           sent[st.inflight] = `Confermato manualmente il ${formatLocal(this.now(), this.cfg.timezone)}`;
@@ -149,14 +154,14 @@ export class Scheduler {
     if (!st.inflight) return st.finalNote || 'Registro incompleto: verifica tutti i destinatari prima di creare nuove righe.';
     if (!st.inflightJid) return `ESITO INCERTO per: ${st.inflight}. Il vecchio registro non contiene l'ID WhatsApp del destinatario. Verifica tutti i destinatari su WhatsApp e crea nuove righe soltanto per i mancanti. Questa riga resta bloccata: non si indovina l'identità dal contenuto attuale della rubrica.`;
     const recipients = splitRecipients(r.to);
-    const remaining = recipients.filter(x => !st.sent?.[x] && x !== st.inflight);
+    const remaining = recipients.filter(x => !Object.hasOwn(st.sent || {}, x) && x !== st.inflight);
     return `ESITO INCERTO per: ${st.inflight}. Già inviato a: ${Object.keys(st.sent || {}).join('; ') || 'nessuno'}. ` +
       `Non tentati/rimasti: ${remaining.join('; ') || 'nessuno'}. Controlla su WhatsApp. Nella colonna Azione scrivi ` +
       `RICEVUTO ${st.decisionCode} per confermare SOLO questo destinatario e proseguire con gli altri; ` +
       `NON RICEVUTO ${st.decisionCode} per ritentarlo e proseguire. Un tentativo senza conferma può ancora arrivare in ritardo: evita decisioni affrettate.`;
   }
 
-  async #process(r) {
+  async #process(r, expiredOnly = false) {
     const tz = this.cfg.timezone;
     const prev = await this.state.get(r.id) || {};
     const fp = fingerprint(r, tz);
@@ -169,22 +174,25 @@ export class Scheduler {
       await this.#finish(r, 'SCADUTO', `Doveva partire il ${formatLocal(r.when, tz)}: ritardo oltre il limite, nessun nuovo invio. Crea una nuova riga solo per i mancanti.`);
       return;
     }
-    if (this.stopping) return;
+    if (expiredOnly || this.stopping) return;
     const token = `in corso · ${this.cfg.dryRun ? 'prova' : 'live'} · ${this.instanceId} · ${this.now()}`;
     try {
-      if (!(await this.sheet.update(r.id, { status: 'IN INVIO', note: token }))) throw Error('Riga non aggiornata');
+      const latest = await this.sheet.get(r.id);
+      if (!latest || !PENDING.has(statusOf(latest)) ||
+          (latest.text !== undefined && fingerprint(latest, tz) !== fp)) return false;
+      if (!(await this.sheet.update(r.id, { status: 'IN INVIO', note: token }, r))) throw Error('Riga non aggiornata');
       if (!(await this.#claimValid(r, token))) throw Error('Prenotazione non confermata');
     } catch (e) {
       if (e.fatal) throw e;
       this.log.warn(`Prenotazione non riuscita: ${e.message}`);
       return false;
     }
-    const sent = { ...prev.sent };
+    const sent = Object.assign(Object.create(null), prev.sent);
     const jids = Object.fromEntries(Object.entries(prev.jids || {}).filter(([, rec]) => sent[rec]));
-    const labels = { ...prev.labels };
+    const labels = Object.assign(Object.create(null), prev.labels);
     await this.state.set(r.id, { version: 3, fingerprint: fp, claimedAt: this.now(), sent, jids, labels,
       inflight: null, inflightJid: null, finalStatus: null, finalNote: null });
-    const failed = {};
+    const failed = Object.create(null);
     let attachment;
     if (r.id.startsWith('file-') && !this.cfg.dryRun) {
       try {
@@ -200,6 +208,7 @@ export class Scheduler {
     for (const rec of r.recipients) {
       if (sent[rec]) continue;
       if (this.stopping && this.cfg.continueAfterTimeBudget && !uncertain && !Object.keys(failed).length) {
+        this.cfg.eligible?.defer?.(r);
         await this.state.set(r.id, { resumePending: true, resumeAt: this.now() });
         return;
       }
@@ -210,11 +219,17 @@ export class Scheduler {
         if (labels[rec] && labels[rec] !== jid) throw new Error('La rubrica punta a un destinatario diverso: usa una nuova riga.');
         labels[rec] = jid;
         if (jids[jid]) { sent[rec] = `Stesso destinatario di ${jids[jid]}`; await this.state.set(r.id, { sent, labels }); continue; }
-        if (!(await this.wa.waitReady(30_000))) throw new Error('WhatsApp non collegato');
-      } catch (e) { if (e.fatal) throw e; failed[rec] = e.message; continue; }
+        if (!(await this.wa.waitReady(30_000))) throw Object.assign(new Error('WhatsApp non collegato'), { definitelyNotSent: true });
+      } catch (e) {
+        if (e.fatal) throw e;
+        if (e.definitelyNotSent) retrySafe = true;
+        failed[rec] = e.message;
+        continue;
+      }
       if (this.sentInTick) await this.sleep(this.rand(this.cfg.delayMinMs, this.cfg.delayMaxMs));
       if (this.stopping) {
         if (this.cfg.continueAfterTimeBudget && !Object.keys(failed).length) {
+          this.cfg.eligible?.defer?.(r);
           await this.state.set(r.id, { resumePending: true, resumeAt: this.now() });
           return;
         }
@@ -234,11 +249,17 @@ export class Scheduler {
         } finally {
           if (!allowed) {
             this.stopping = true;
+            this.cfg.eligible?.defer?.(r);
             await this.state.set(r.id, { inflight:null, inflightJid:null, decisionCode:null,
               resumePending:true, resumeAt:this.now() });
           }
         }
         if (!allowed) return;
+      }
+      if (this.now() - dueSince > this.cfg.maxLateMs) {
+        await this.state.set(r.id, { inflight: null, inflightJid: null, decisionCode: null });
+        await this.#finish(r, 'SCADUTO', 'Limite di ritardo superato. Già inviato a: ' + (Object.keys(sent).join('; ') || 'nessuno') + '. Verifica i mancanti prima di riprogrammare.');
+        return;
       }
       try {
         if (r.poll) await this.wa.sendPoll(jid, r.poll);
@@ -289,6 +310,7 @@ export class Scheduler {
     catch (e) { this.log.warn(`Stato non scritto: ${e.message}. Verrà recuperato dal registro.`); }
   }
   async #resolve(label) {
+    if (this.rubrica.get(norm(label)) === null) throw new Error('Nome ambiguo in Rubrica. Distingui le voci prima di riprovare.');
     const value = this.rubrica.get(norm(label)) ?? label;
     if (/@(g\.us|s\.whatsapp\.net|lid)$/.test(value)) return value;
     if (looksLikePhone(value)) {

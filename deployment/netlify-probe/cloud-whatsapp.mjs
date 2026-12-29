@@ -22,14 +22,17 @@ export function cloudWhatsApp(store, cache, publishGroups) {
       socket.ev.on('connection.update', update => {
         if (update.connection === 'open') { clearTimeout(timer); ready = true; resolve(); }
         if (update.connection === 'close' || update.qr) {
-          clearTimeout(timer); ready = false; reject(new Error('WhatsApp scollegato'));
+          clearTimeout(timer); ready = false;
+          const code = update.lastDisconnect?.error?.output?.statusCode;
+          reject(new Error(update.qr ? 'Unexpected WhatsApp pairing request' :
+            Number.isInteger(code) ? 'WhatsApp connection closed (' + code + ')' : 'WhatsApp scollegato'));
         }
       });
     });
   }
   async function connected() { await (connection ??= connect()); return ready; }
   async function requireConnection() {
-    if (!(await connected())) throw new Error('WhatsApp scollegato');
+    if (!(await connected())) throw Object.assign(new Error('WhatsApp scollegato'), { definitelyNotSent: true });
   }
   return {
     isReady: () => true,

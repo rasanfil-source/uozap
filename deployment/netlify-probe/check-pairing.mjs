@@ -10,6 +10,18 @@ export function pairingHealth(status) {
 
 // The caller owns the session lock and must deliver QR codes through a private channel.
 // This probe performs no message operations.
+// Only an explicit pairing may start with empty credentials. Stage changes in
+// memory under the existing session lock until WhatsApp confirms an identity.
+export async function pairDevice({store, onQr, ...options}) {
+  if (typeof onQr !== 'function') throw Error('QR channel required');
+  let candidate;
+  const staging = { restore: async () => null, persist: async value => { candidate = value; } };
+  const result = await checkPairing({...options, store:staging, onQr});
+  if (!candidate?.creds?.me?.id) throw Error('No paired WhatsApp identity');
+  await store.persist(candidate);
+  return result;
+}
+
 export async function checkPairing({ runtime, store, logger, onQr, timeoutMs = 90_000 }) {
   const { makeWASocket, initAuthCreds, proto } = runtime;
   const auth = await restoreBaileysAuth({ store, initAuthCreds, proto });
@@ -17,7 +29,7 @@ export async function checkPairing({ runtime, store, logger, onQr, timeoutMs = 9
   const wasRegistered = hasIdentity();
   if (!onQr && !wasRegistered) throw new Error('No paired WhatsApp identity');
   let socket;
-  let timer;
+  let timer, finished = false;
   try {
     return await new Promise((resolve, reject) => {
       socket = makeWASocket({
@@ -32,6 +44,7 @@ export async function checkPairing({ runtime, store, logger, onQr, timeoutMs = 9
         auth.saveCreds(changes).catch(reject);
       });
       socket.ev.on('connection.update', update => {
+        if (finished) return;
         if (update.qr) {
           if (!onQr || wasRegistered) {
             reject(new Error('Unexpected WhatsApp pairing request'));
@@ -55,6 +68,7 @@ export async function checkPairing({ runtime, store, logger, onQr, timeoutMs = 9
       });
     });
   } finally {
+    finished = true;
     clearTimeout(timer);
     try {
       socket?.end(undefined);

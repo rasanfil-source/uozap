@@ -5,11 +5,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { GoogleSheet } from '../src/sheet.js';
 
-test('worker cloud: usa il segreto in memoria e limita lo scope a Fogli', () => {
+test('worker cloud: usa il segreto in memoria e limita lo scope a Fogli', async () => {
   const credentialsJson = JSON.stringify({ project_id: 'test-project', client_email: 'worker@example.test', private_key: 'fake' });
   const sheet = new GoogleSheet({ sheetId: 'test' }, {}, { credentialsJson, sheetsOnly: true });
   assert.equal(sheet.projectId, 'test-project');
-  assert.deepEqual(sheet.authClient.scopes, ['https://www.googleapis.com/auth/spreadsheets']);
+  assert.deepEqual((await sheet.authClient.getClient()).scopes, ['https://www.googleapis.com/auth/spreadsheets']);
   assert.throws(() => new GoogleSheet({}, {}, { credentialsJson: 'malformed-secret' }), {
     message: 'Chiave Google non leggibile',
   });

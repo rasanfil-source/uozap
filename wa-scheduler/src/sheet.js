@@ -136,7 +136,9 @@ export class GoogleSheet {
     const map = new Map();
     for (const [name, value] of res.data.values || []) {
       if (name !== undefined && value !== undefined && String(name).trim() && String(value).trim()) {
-        map.set(norm(name), String(value).trim());
+        const key = norm(name), address = String(value).trim();
+        // Keep ambiguity local to this name instead of choosing the last entry.
+        map.set(key, map.has(key) && map.get(key) !== address ? null : address);
       }
     }
     return map;
@@ -196,7 +198,7 @@ export class GoogleSheet {
    * così non sbaglia anche se nel frattempo hai ordinato o inserito righe.
    * Restituisce false se l'ID non esiste più.
    */
-  async update(id, { status, note, action }) {
+  async update(id, { status, note, action }, expected) {
     const t = this.cfg.tabs.messages;
     const res = await this.#retry(
       () => this.api.spreadsheets.values.get({ spreadsheetId: this.id, range: `${t}!F2:F`, valueRenderOption: 'UNFORMATTED_VALUE' }),
@@ -208,7 +210,11 @@ export class GoogleSheet {
     const idx = hits[0] ?? -1;
     if (idx < 0) return false;
     if ([status,note,action].every(value => value === undefined)) return true;
-    return this.#writeRow(idx + 2, v => String(v[5] ?? '').trim() === id,
+    return this.#writeRow(idx + 2, v => String(v[5] ?? '').trim() === id && (!expected || (
+      String(v[3] ?? '').trim().toUpperCase() === String(expected.status ?? '').trim().toUpperCase()
+      && (v[0] ?? '') === expected.date && String(v[1] ?? '') === expected.to
+      && String(v[2] ?? '') === expected.text && String(v[6] ?? '').trim() === (expected.action || '')
+    )),
       [null,null,null,status ?? null,note ?? null,null,action ?? null]);
   }
 

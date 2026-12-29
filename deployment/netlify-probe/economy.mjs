@@ -6,6 +6,14 @@ export function diagnosis(e,stage){
   if(e?.code==='SHEET_CLAIM')return 'PRENOTAZIONE_FOGLIO';
   const msg=String(e?.message||'');
   if(e?.code==='SESSION_BUSY'||msg==='Session already in use')return 'SESSIONE_OCCUPATA';
+  if(msg==='No paired WhatsApp identity')return 'ABBINAMENTO_ASSENTE';
+  if(msg==='Unexpected WhatsApp pairing request')return 'NUOVO_QR_NECESSARIO';
+  if(msg==='WhatsApp connection timed out')return 'TIMEOUT_WHATSAPP';
+  if(/^WhatsApp connection closed/.test(msg)){
+    const code=msg.match(/\((\d{3})\)$/)?.[1];
+    return code ? 'WHATSAPP_CHIUSO_'+code : 'WHATSAPP_CHIUSO';
+  }
+  if(msg.startsWith('Configurare RITMO_SESSION_STORE'))return 'ARCHIVIO_SESSIONE_AMBIGUO';
   if(/Abbinamento mancante|WhatsApp scollegato/.test(msg))return 'WHATSAPP_SCOLLEGATO';
   if(/WhatsApp scaduta/.test(msg))return 'TIMEOUT_WHATSAPP';
   if(/Google|Foglio/.test(msg)||[401,403,429].includes(e?.response?.status))return 'GOOGLE';
@@ -30,7 +38,8 @@ export function summary(s){
 export async function reset(db){
   const {state,save}=await snapshot(db);
   if(state.phase || (!state.stop && !summary(state).isolated.length))return false;
-  return save({});
+  const retries=Object.fromEntries(Object.entries(state.retries||{}).filter(([,v])=>v.next));
+  return save(Object.keys(retries).length ? {retries} : {});
 }
 function fault(s,reason,elapsed=0){
   const failures=(s.failures||0)+1,stop=failures>delays.length;
@@ -114,13 +123,16 @@ export async function execute(db,token,cfg,run){
   if(cfg.paused||s.dryRun!==cfg.dryRun)return save({});
   if(!await save({...s,phase:'running',at,next:at+21*minute}))return;
   const ids=new Set(s.batch?.map(x=>x.identity));
+  const eligible=r=>!s.batch||ids.has(digest(r.id||r.row));
+  const deferred=new Set();
+  eligible.defer=r=>deferred.add(digest(r.id||r.row));
   let reason;
-  try{await run(r=>!s.batch||ids.has(digest(r.id||r.row)))}catch(e){reason=diagnosis(e,'ELABORAZIONE')}
+  try{await run(eligible)}catch(e){reason=diagnosis(e,'ELABORAZIONE')}
   const elapsed=Date.now()-at;
   const current=await snapshot(db);
   if(current.state.token!==token||current.state.phase!=='running')return;
   const next=reason && reason!=='PRENOTAZIONE_FOGLIO'?fault(s,reason,elapsed):{
-    retries:s.retries||{},completed:s.batch?.map(x=>x.key)||[],at:Date.now(),elapsed,rowReason:reason,reason
+    retries:s.retries||{},completed:s.batch?.filter(x=>!deferred.has(x.identity)).map(x=>x.key)||[],at:Date.now(),elapsed,rowReason:reason,reason
   };
   if(reason)console.warn('Ritmo',reason,'righe',s.batch?.map(x=>x.row),elapsed);
   return current.save(next);

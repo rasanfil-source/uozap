@@ -1,6 +1,6 @@
 const $=id=>document.getElementById(id);let state,refreshTimer;
 function alertMessage(text){$('alert').textContent=text;$('alert').hidden=!text;}
-async function api(data){const r=await fetch('/.netlify/functions/ritmo-api',{method:data?'POST':'GET',headers:data?{'content-type':'application/json'}:{},body:data?JSON.stringify(data):undefined,cache:'no-store'});if(r.status===409)throw new Error((await r.json()).error);if(!r.ok)throw new Error(r.status===401?'Accedi a Netlify con il tuo account, poi ricarica questa pagina.':'Servizio non disponibile. Prima di ripetere una modifica, controlla il foglio.');return r.json();}
+async function api(data){const r=await fetch('/.netlify/functions/ritmo-api',{method:data?'POST':'GET',headers:data?{'content-type':'application/json'}:{},body:data?JSON.stringify(data):undefined,cache:'no-store'});if(r.status===409)throw new Error((await r.json()).error);if(r.status===400)throw new Error('Controlla che l’orario sia futuro e verifica destinatari e allegato.');if(!r.ok)throw new Error(r.status===401?'Accedi a Netlify con il tuo account, poi ricarica questa pagina.':'Servizio non disponibile. Prima di ripetere una modifica, controlla il foglio.');return r.json();}
 function formatDate(value){if(typeof value!=='number')return value;const d=new Date(Date.UTC(1899,11,30)+Math.round(value*86400000));return new Intl.DateTimeFormat('it-IT',{dateStyle:'short',timeStyle:'short',timeZone:'UTC'}).format(d);}
 function showEconomy(data){
   const g=data.economy;
@@ -11,7 +11,10 @@ function showEconomy(data){
   if(migrated)listLink.href='https://docs.google.com/spreadsheets/d/'+encodeURIComponent(data.sheetId)+'/edit#gid='+data.listSheet;
   $('restart-auto').hidden=!(g?.stop||g?.isolated?.length)||!!g?.phase;
   const lines=[];
+  if(data.alarm)lines.push(data.alarm.lastWake?'Ultimo segnale da Apps Script '+new Date(data.alarm.lastWake).toLocaleString('it-IT',{timeZone:'Europe/Rome'}):'Nessun segnale recente registrato da Apps Script.');
+  if(data.alarm && !data.alarm.configured)lines.push('Collegamento alla sveglia incompleto sul motore.');
   if(data.sheetError)lines.push('Foglio irraggiungibile. Conteggi non disponibili.');
+  if(data.health?.status==='error' && !g?.failures)lines.push('Ultima verifica WhatsApp non riuscita.');
   if(!g)lines.push('Protezione automatica non verificata su questo motore.');
   else {
     if(g.stop)lines.push('Programmazione sospesa per protezione. Correggi il problema prima di riattivarla.');
@@ -35,16 +38,86 @@ function showEconomy(data){
   } else if(g?.next>Date.now()) $('clock').textContent=g.phase?'Lavoro prenotato':'Attesa programmata';
 }
 $('restart-auto').onclick=()=>{if((state?.economy?.stop||state?.economy?.isolated?.length) && confirm('Riattivare i controlli? Se la programmazione è attiva, i messaggi in scadenza potranno essere elaborati.'))action({action:'reset-auto'},$('restart-auto'));};
-function render(data){state=data;const cfg=data.settings;$('sheet').href=`https://docs.google.com/spreadsheets/d/${encodeURIComponent(data.sheetId)}/edit`;$('pending').textContent=data.rows.filter(v=>v[0]&&(!v[3]||v[3]==='DA INVIARE')).length;$('sent').textContent=data.rows.filter(v=>v[3]==='INVIATO').length;$('mode').textContent=cfg.paused?'In pausa':cfg.dryRun?'Simulazione attiva':'Invii automatici';const last=data.clock?.at;$('clock').textContent=last?`Ultimo controllo: ${new Intl.DateTimeFormat('it-IT',{timeStyle:'short',timeZone:'Europe/Rome'}).format(last)}`:'Timer non ancora verificato';if(last&&!cfg.paused&&!data.economy?.stop&&!(data.economy?.next>Date.now())&&Date.now()-last>7*3600000)$('clock').textContent='Ultimo controllo oltre sette ore fa. Verifica il timer.';$('delivery').value=cfg.dryRun?'simulation':'live';$('pause').disabled=false;$('pause').textContent=cfg.paused?'Riprendi programmazione':'Metti in pausa';$('health').textContent=data.health?.message||'Nessuna verifica recente';$('rows').textContent='';const rows=data.rows.filter(v=>v[0]||v[1]||v[2]).slice(-40).reverse();$('empty').hidden=rows.length>0;for(const v of rows){const tr=document.createElement('tr');let message=v[2]??'';if(v[7])try{message=`Sondaggio: ${JSON.parse(v[7]).name}`;}catch{}for(const text of [formatDate(v[0]),v[1],message]){const td=document.createElement('td'),span=document.createElement('span');span.textContent=text??'';span.className='preview';span.title=text??'';td.append(span);tr.append(td);}const td=document.createElement('td'),badge=document.createElement('span');const status=v[3]||'IN PROGRAMMA';badge.className='badge '+(status==='INVIATO'?'ok':/ERRORE|BLOCCATO|DA VERIFICARE/.test(status)?'error':/SCADUTO|PARZIALE|SIMULATO/.test(status)?'warn':'');badge.textContent=status;badge.title=v[4]||'';td.append(badge);tr.append(td);$('rows').append(tr);}const p=data.pairing||{};$('qr').hidden=!p.image;if(p.image)$('qr').src=p.image;const descriptions={scan:'Scansiona questo QR da WhatsApp → Dispositivi collegati.',connecting:'Collegamento in corso…',restored:'Collegamento verificato.',connected:'WhatsApp collegato.','paired-reconnect-required':'Abbinamento salvato. Premi Verifica collegamento.','awaiting-refresh':'Attendo un nuovo codice QR…'};if(descriptions[p.status])$('pairing-status').textContent=descriptions[p.status];}
-async function refresh(){try{const data=await api();render(data);showEconomy(data);}catch(e){alertMessage(e.message);}}
+function render(data){state=data;$('compose').disabled=false;const cfg=data.settings;$('sheet').href=`https://docs.google.com/spreadsheets/d/${encodeURIComponent(data.sheetId)}/edit`;$('pending').textContent=data.rows.filter(v=>v[0]&&(!v[3]||v[3]==='DA INVIARE')).length;$('sent').textContent=data.rows.filter(v=>v[3]==='INVIATO').length;$('mode').textContent=cfg.paused?'In pausa':cfg.dryRun?'Simulazione attiva':'Invii automatici';const last=data.clock?.at;$('clock').textContent=last?`Ultimo controllo: ${new Intl.DateTimeFormat('it-IT',{timeStyle:'short',timeZone:'Europe/Rome'}).format(last)}`:'Timer non ancora verificato';if(last&&!cfg.paused&&!data.economy?.stop&&!(data.economy?.next>Date.now())&&Date.now()-last>65*60000)$('clock').textContent='Ultimo controllo oltre un’ora fa. Verifica il timer.';$('delivery').value=cfg.dryRun?'simulation':'live';$('pause').disabled=false;$('pause').textContent=cfg.paused?'Riprendi programmazione':'Metti in pausa';$('health').textContent=data.health?.message||'Nessuna verifica recente';if($('rows')){$('rows').textContent='';const rows=data.rows.filter(v=>v[0]||v[1]||v[2]).slice(-40).reverse();$('empty').hidden=rows.length>0;for(const v of rows){const tr=document.createElement('tr');let message=v[2]??'';if(v[7])try{message=`Sondaggio: ${JSON.parse(v[7]).name}`;}catch{}for(const text of [formatDate(v[0]),v[1],message]){const td=document.createElement('td'),span=document.createElement('span');span.textContent=text??'';span.className='preview';span.title=text??'';td.append(span);tr.append(td);}const td=document.createElement('td'),badge=document.createElement('span');const status=v[3]||'IN PROGRAMMA';badge.className='badge '+(status==='INVIATO'?'ok':/ERRORE|BLOCCATO|DA VERIFICARE/.test(status)?'error':/SCADUTO|PARZIALE|SIMULATO/.test(status)?'warn':'');badge.textContent=status;badge.title=v[4]||'';td.append(badge);tr.append(td);$('rows').append(tr);} } renderConnection(data);
+}
+let qrTimer;
+function renderConnection(data){
+  clearTimeout(qrTimer);
+  const p=data.pairing||{};
+  const g=data.economy||{};
+  const staleSuccess=['connected','restored'].includes(p.status) &&
+    ((data.health?.status==='error' && data.health.at>=p.at) ||
+    (g.failures && g.at>=p.at && /WHATSAPP|SESSIONE|QR/.test(g.reason||'')));
+  const qr=$('qr');
+  qr.hidden=true;
+  qr.removeAttribute('src');
+  const stamp=p.at?' · '+new Date(p.at).toLocaleString('it-IT',{timeZone:'Europe/Rome'}):'';
+  const descriptions={
+    scan:'Scansiona questo QR da WhatsApp → Dispositivi collegati.',
+    connecting:'Collegamento in corso…',
+    restored:'Ultima verifica riuscita',
+    connected:'Ultimo collegamento riuscito',
+    failed:'Collegamento non riuscito. Se hai rimosso il dispositivo, scegli Collega dispositivo.',
+    'paired-reconnect-required':'Abbinamento salvato. Premi Verifica collegamento.',
+    'awaiting-refresh':'Attendo un nuovo codice QR…'
+  };
+  const label=$('pairing-status');
+  label.textContent=staleSuccess?'Ultima connessione non riuscita. Verifica WhatsApp.':
+    (descriptions[p.status]||'Nessuna verifica recente.')+stamp;
+  if(p.image && p.expiresAt>Date.now()){
+    qr.src=p.image;
+    qr.hidden=false;
+    qrTimer=setTimeout(()=>{
+      qr.hidden=true;
+      qr.removeAttribute('src');
+      label.textContent='Codice scaduto. Attendo un nuovo QR…';
+    },Math.min(25000,p.expiresAt-Date.now()));
+  }
+}
+async function refresh(){try{const data=await api();render(data);showEconomy(data);window.dispatchEvent(new Event('ritmo-state'));}catch(e){alertMessage(e.message);}}
 async function action(data,button){button.disabled=true;try{const result=await api(data);alertMessage(result.alarmOk===false?'Modifica salvata, sveglia non confermata.':'');await refresh();return true;}catch(e){alertMessage(e.message);}finally{button.disabled=false;}}
 $('refresh').onclick=refresh;
 $('compose').onclick=()=>{const date=new Date(Date.now()+5*60000);const p=Object.fromEntries(new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Rome',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(date).map(x=>[x.type,x.value]));$('date').value=`${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;$('compose-mode').textContent=state?.settings.dryRun?'Modalità simulazione: questa riga non invierà messaggi.':'Il messaggio sarà inviato dal tuo WhatsApp all’orario indicato.';$('composer').showModal();};
 $('close').onclick=()=>$('composer').close();
-$('message-form').onsubmit=async event=>{event.preventDefault();const button=$('save');button.disabled=true;try{await api({action:'add',date:$('date').value.replace('T',' '),to:$('recipient').value,text:$('text').value});$('composer').close();$('message-form').reset();alertMessage('Messaggio aggiunto alla programmazione.');await refresh();}catch(e){alertMessage(e.message);$('composer').close();}finally{button.disabled=false;}};
 $('pause').onclick=()=>state&&action({action:'settings',paused:!state.settings.paused,dryRun:state.settings.dryRun},$('pause'));
 $('delivery').onchange=()=>state&&action({action:'settings',paused:state.settings.paused,dryRun:$('delivery').value!=='live'},$('delivery'));
-for(const name of ['pair','restore'])$(name).onclick=async()=>{if(!await action({action:name},$(name)))return;$('pairing-status').textContent='Richiesta avviata. Attendo il risultato…';clearInterval(refreshTimer);let count=0;refreshTimer=setInterval(()=>{if(!document.hidden)refresh();if(++count>=24||['connected','restored'].includes(state?.pairing?.status)){clearInterval(refreshTimer);refreshTimer=setInterval(()=>{if(!document.hidden)refresh();},180000);}},5000);};
+for(const name of ['pair','restore'])$(name).onclick=async()=>{
+  if(name==='pair' && !confirm('Generare un nuovo QR? Dopo la scansione il nuovo dispositivo sostituirà il collegamento salvato.'))return;
+  const buttons=[$('pair'),$('restore')];
+  const before=state?.pairing?.at || 0;
+  const beforeHealth=state?.health?.at || 0;
+  buttons.forEach(b=>b.disabled=true);
+  clearInterval(refreshTimer);
+  $('qr').hidden=true;
+  $('pairing-status').textContent='Richiesta avviata. Attendo il risultato…';
+  try {
+    await api({action:name});
+    const until=Date.now()+(name==='pair'?105000:40000);
+    while(Date.now()<until){
+      await new Promise(resolve=>setTimeout(resolve,3000));
+      if(document.hidden)continue;
+      const result=await api({action:'pair-status'});
+      if((state?.pairing?.at||0)>result.pairing?.at)continue;
+      const fresh=result.pairing?.at>before;
+      const failed=result.health?.status==='error' && result.health.at>beforeHealth;
+      if(!fresh && !failed)continue;
+      if(failed && !fresh){
+        $('health').textContent=result.health.message;
+        $('pairing-status').textContent='Verifica non riuscita. Controlla il motivo indicato sopra.';
+        return;
+      }
+      if(state)Object.assign(state,result);
+      renderConnection({...state,...result});
+      if(result.health?.message)$('health').textContent=result.health.message;
+      if(failed || ['connected','restored','failed','paired-reconnect-required'].includes(result.pairing?.status))return;
+    }
+    $('pairing-status').textContent='Tempo scaduto. Verifica lo stato prima di riprovare.';
+  }catch(e){$('pairing-status').textContent=e.message;}
+  finally{
+    buttons.forEach(b=>b.disabled=false);
+    refreshTimer=setInterval(()=>{if(!document.hidden)refresh();},180000);
+  }
+};
 const listPicker = document.createElement('select');
 listPicker.setAttribute('aria-label', 'Lista di distribuzione');
 $('recipient').after(listPicker);
@@ -63,6 +136,7 @@ const pollOption2 = $('poll-option-2');
 function syncMessageType() {
   const active = pollMode.checked;
   pollOptions.hidden = !active;
+  if (active) fileInput.value='';
   fileInput.hidden = active;
   textLabel.textContent = active ? 'Domanda del sondaggio' : 'Il tuo messaggio';
   $('text').placeholder = active ? 'Scrivi la domanda…' : 'Scrivi quello che vuoi far arrivare…';
@@ -115,8 +189,10 @@ migrateButton.onclick=async()=>{
 let catalog=[];
 const openComposer = $('compose').onclick;
 let composerSimulation;
+let draftId;
+$('message-form').addEventListener('input',()=>{draftId=crypto.randomUUID();});
 $('compose').onclick = async () => {
-  if (!state) return;
+  if (!state || $('save').disabled) return;
   catalog=[];
   if(Number.isInteger(state.listSheet)||state.lists?.length){
     $('compose').disabled=true;
@@ -124,6 +200,7 @@ $('compose').onclick = async () => {
     catch(e){alertMessage('Liste non disponibili. '+e.message);}
     finally{$('compose').disabled=false;}
   }
+  draftId=crypto.randomUUID();
   composerSimulation = state.settings.dryRun;
   listPicker.textContent='';listPicker.append(new Option('Destinatari manuali', ''),
     ...catalog.map(item=>new Option(item.name+' · '+item.count+'/256',item.name)));
@@ -133,6 +210,7 @@ $('compose').onclick = async () => {
 $('message-form').onsubmit = async event => {
   event.preventDefault();
   const button = $('save');
+  if(button.disabled)return;
   const file = fileInput.files[0];
   const text = $('text').value;
   const isPoll = pollMode.checked;
@@ -145,6 +223,10 @@ $('message-form').onsubmit = async event => {
     return;
   }
   button.disabled = true;
+  const requestId=draftId;
+  const draft={action:'add',requestId,date:$('date').value.replace('T',' '),to:$('recipient').value,
+    list:listPicker.value,revision:catalog.find(item=>item.name===listPicker.value)?.revision,
+    simulation:composerSimulation,text,poll:isPoll?{values:options}:undefined};
   try {
     let attachment;
     if (file) {
@@ -156,15 +238,16 @@ $('message-form').onsubmit = async event => {
       });
       attachment = { name:file.name, type:file.type, base64:encoded };
     }
-    const saved=await api({action:'add', date:$('date').value.replace('T',' '), to:$('recipient').value,
-      list:listPicker.value, revision:catalog.find(item=>item.name===listPicker.value)?.revision, simulation:composerSimulation, text, attachment, poll:isPoll?{values:options}:undefined});
+    if(draftId!==requestId || !$('composer').open)return;
+    const saved=await api({...draft,attachment});
     $('composer').close();
+    if($('mobile'))location.hash='agenda';
     $('message-form').reset();
     syncMessageType();
     alertMessage(saved.alarmOk===false?'Messaggio salvato, sveglia non confermata. Non reinserirlo. Verifica il timer.':'Messaggio aggiunto alla programmazione.');
     await refresh();
   } catch (error) {
-    $('composer').close();
+    $('compose-mode').textContent=error.message;
     alertMessage(error.message);
   } finally { button.disabled = false; }
 };

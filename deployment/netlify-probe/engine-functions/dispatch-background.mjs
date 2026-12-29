@@ -6,7 +6,7 @@ import { controls, store, settings, notice, sessionKey, sessionStore } from '../
 import { runSheetTick } from '../run-sheet-tick.mjs';
 import { cloudWhatsApp } from '../cloud-whatsapp.mjs';
 import { withNetlifySession } from '../netlify-session.mjs';
-import { checkPairing, pairingHealth } from '../check-pairing.mjs';
+import { checkPairing, pairDevice, pairingHealth } from '../check-pairing.mjs';
 import { sessionEnvelope } from '../session-envelope.mjs';
 import * as runtime from '@whiskeysockets/baileys';
 import pino from 'pino';
@@ -33,10 +33,20 @@ export default async function(request) {
       const seal=sessionEnvelope(key,'pairing-notice');
       const publish=(status,qr)=>store('ritmo-pairing-notices').set('current',seal.seal(Buffer.from(JSON.stringify({status,qr,at:Date.now(),expiresAt:Date.now()+25_000}))));
       await withNetlifySession({blobs,key,sessionId:'ritmo',bufferJSON:runtime.BufferJSON,leaseMs:1_200_000},async session=>{
-        await publish('connecting');
-        const result=await checkPairing({runtime,store:session,logger:pino({level:'silent'}),onQr:action==='pair'?(qr)=>publish('scan',qr):undefined,timeoutMs:action==='pair'?90_000:25_000});
-        await publish(result.status);
-        await notice(pairingHealth(result.status));
+        let writes=Promise.resolve();
+        const queue=(status,qr)=>writes=writes.catch(()=>{}).then(()=>publish(status,qr));
+        try {
+          await queue('connecting');
+          const options={runtime,store:session,logger:pino({level:'silent'})};
+          const result=action==='pair'
+            ? await pairDevice({...options,onQr:qr=>queue('scan',qr),timeoutMs:90_000})
+            : await checkPairing({...options,timeoutMs:25_000});
+          await queue(result.status);
+          await notice(pairingHealth(result.status));
+        } catch(e) {
+          await queue('failed').catch(()=>{});
+          throw e;
+        }
       });
     }
   };

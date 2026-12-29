@@ -15,6 +15,12 @@ test('il deploy del pannello mantiene il collegamento installato /app/ e le riso
     execFileSync(process.execPath,['mobile-entry.mjs'],{cwd:dir});
     const html=read('app/index.html');
     assert.match(html,/id="compose"/);
+    assert.match(html,/id="agenda"/);
+    assert.match(html,/id="attivita"/);
+    assert.match(html,/id="destinatari"/);
+    assert.match(html,/id="impostazioni"/);
+    assert.doesNotMatch(html,/class="metrics"/);
+    assert.doesNotMatch(read('index.html'),/id="agenda"/);
     assert.match(html,/src="\/ritmo.js"/);
     const manifest=JSON.parse(read('app/manifest.webmanifest'));
     assert.equal(manifest.start_url,'/app/');
