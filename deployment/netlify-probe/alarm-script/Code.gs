@@ -14,6 +14,7 @@ function doPost(event) {
 }
 function installaRitmo() {
   const id = PropertiesService.getScriptProperties().getProperty('SHEET_ID');
+  if (!Session.getEffectiveUser().getEmail()) throw Error('Indirizzo per gli avvisi non disponibile');
   const sheet = SpreadsheetApp.openById(id);
   if (!sheet.getSheetByName('Messaggi')) throw Error('Scheda Messaggi assente');
   ScriptApp.getProjectTriggers().filter(t=>t.getHandlerFunction()==='modificaRitmo')
@@ -43,11 +44,52 @@ function sincronizza_() {
     const path='/.netlify/functions/wake', stamp=String(Date.now());
     const result=UrlFetchApp.fetch(base+path,{method:'post',followRedirects:false,
       headers:{'x-ritmo-time':stamp,'x-ritmo-signature':mac_(['POST',path,stamp,''].join('\n'))}});
-    const next=JSON.parse(result.getContentText()).next;
+    const {next, alerts}=JSON.parse(result.getContentText());
     if (!Number.isSafeInteger(next) || next<0) throw Error('Risposta sveglia non valida');
     imposta_(next);
+    if (alerts) {
+      try { avvisa_(alerts); }
+      catch {
+        // Keep any earlier alarm. A failed notification is still pending.
+        const retry=Date.now()+5*60000;
+        if(!next || retry<next) imposta_(retry);
+        console.warn('Ritmo: avviso email da riprovare');
+      }
+    }
   } catch (error) {
     imposta_(Date.now()+5*60000);
+    try { avvisa_({events:[{id:'offline',status:'MOTORE IRRAGGIUNGIBILE'}],complete:false}); }
+    catch { console.warn('Ritmo: avviso di connessione da riprovare'); }
     throw error;
   } finally { lock.releaseLock(); }
+}
+
+// Called under the script lock. Never accept a recipient from the sheet or webhook.
+function avvisa_({events,complete}) {
+  const props=PropertiesService.getScriptProperties();
+  // Keep each property below the Apps Script per-value limit.
+  const key='RITMO_SENT_ALERTS';
+  const pages=Number(props.getProperty(key+'_PAGES')||1);
+  const previous=[];
+  for(let i=0;i<pages;i++)previous.push(...JSON.parse(props.getProperty(key+'_'+i)||'[]'));
+  const seen=new Set(previous);
+  const current=new Set(events.map(e=>e.id));
+  const unknown=events.filter(e=>!seen.has(e.id));
+  const keep=previous.filter(id=>complete?current.has(id):id!=='offline'||current.has('offline'));
+  if(unknown.length){
+    const address=Session.getEffectiveUser().getEmail();
+    if(!address) throw Error('Avvisi senza destinatario');
+    const lines=unknown.slice(0,30).map(e=>(e.row?'Riga '+e.row+' · ':'')+e.status);
+    if(unknown.length>30)lines.push('Altri avvisi nel pannello: '+(unknown.length-30));
+    MailApp.sendEmail(address,'Ritmo · Verifica la programmazione',
+      lines.join('\n')+'\n\nApri https://ritmo-wa-probe.netlify.app/ e controlla Stato ed Esito nel foglio Messaggi. Prima di riprovare verifica le consegne su WhatsApp.');
+    keep.push(...unknown.map(e=>e.id));
+  }
+  const updated=JSON.stringify(keep);
+  if(updated===JSON.stringify(previous))return;
+  const size=250;
+  const count=Math.max(1,Math.ceil(keep.length/size));
+  for(let i=0;i<count;i++)props.setProperty(key+'_'+i,JSON.stringify(keep.slice(i*size,(i+1)*size)));
+  props.setProperty(key+'_PAGES',String(count));
+  for(let i=count;i<pages;i++)props.deleteProperty(key+'_'+i);
 }

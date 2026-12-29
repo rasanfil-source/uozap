@@ -33,7 +33,7 @@ test('timer, dispatch firmato, blocco e riarmo dal pannello con Fogli offline',a
   assert.equal(await sessionStore(),globalThis.memory);
   const api=(await import('../panel-functions/ritmo-api.mjs')).default;
   const routes={};
-  for(const name of ['control','bootstrap','clock','dispatch-background'])routes[name]=(await import('../engine-functions/'+name+'.mjs')).default;
+  for(const name of ['control','bootstrap','clock','dispatch-background','wake'])routes[name]=(await import('../engine-functions/'+name+'.mjs')).default;
   const site={url:process.env.RITMO_ENGINE_URL};
   t.mock.method(globalThis,'fetch',async(url,opts)=>{
     const req=new Request(url,opts),name=new URL(url).pathname.split('/').pop();
@@ -50,6 +50,16 @@ test('timer, dispatch firmato, blocco e riarmo dal pannello con Fogli offline',a
   globalThis.rows=()=>{throw Error('offline')};
   const info=await (await call()).json();
   assert.ok(info.sheetError && info.economy.stop);assert.equal(info.economy.reason,'WHATSAPP_SCOLLEGATO');
+  const url=site.url+'/.netlify/functions/wake';
+  const {signedHeaders}=await import('../machine-auth.mjs');
+  const previous=process.env.RITMO_ALARM_KEY;
+  t.after(()=>{if(previous===undefined)delete process.env.RITMO_ALARM_KEY;else process.env.RITMO_ALARM_KEY=previous});
+  process.env.RITMO_ALARM_KEY='c'.repeat(64);
+  const wake=key=>routes.wake(new Request(url,{method:'POST',headers:signedHeaders(key,'POST','/.netlify/functions/wake')}),{site});
+  assert.equal((await wake(process.env.RITMO_MACHINE_KEY)).status,404);
+  const alarm=await (await wake(process.env.RITMO_ALARM_KEY)).json();
+  assert.equal(alarm.next,0);
+  assert.equal(alarm.alerts.events[0].status,'SOSPENSIONE');
   assert.equal((await call({action:'reset-auto'},'https://wrong.invalid')).status,404);
   assert.equal((await call({action:'reset-auto'})).status,200);
   assert.equal((await call({action:'reset-auto'})).status,400);

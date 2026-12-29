@@ -1,3 +1,4 @@
+import { maxLateMs } from './timing.mjs';
 import { Scheduler } from '../../wa-scheduler/src/scheduler.js';
 import { GoogleSheet } from '../../wa-scheduler/src/sheet.js';
 import { DryRunWhatsApp } from '../../wa-scheduler/src/whatsapp.js';
@@ -12,7 +13,7 @@ export async function runSheetTick({ eligible, env, blobs, journal, key, bufferJ
   const cfg = {
     sheetId: env.SHEET_ID,
     tabs: { messages: 'Messaggi', contacts: 'Rubrica', groups: 'Gruppi' },
-    timezone: 'Europe/Rome', defaultCountryCode: '39', maxLateMs: 7_200_000,
+    timezone: 'Europe/Rome', defaultCountryCode: '39', maxLateMs,
     delayMinMs: 3000, delayMaxMs: 8000, dryRun: !selfTest && env.DRY_RUN !== 'false',
     eligible, reportClaimFailures: true, continueAfterTimeBudget: Boolean(maxRunMs),
   };

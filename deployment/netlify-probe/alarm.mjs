@@ -4,8 +4,12 @@ import {engineRequest} from './machine-auth.mjs';
 import {settings,controls} from './engine-state.mjs';
 import {sheetValues} from './lite-sheet.mjs';
 
-export async function tick(context){
-  return schedule(controls(),await settings(),()=>sheetValues(process.env),token=>
+export async function tick(context,onRows){
+  return schedule(controls(),await settings(),async()=>{
+    const rows=await sheetValues(process.env);
+    onRows?.(rows);
+    return rows;
+  },token=>
     engineRequest(context.site.url.replace(/\/$/,''),process.env.RITMO_MACHINE_KEY,
       '/.netlify/functions/dispatch-background',{action:'tick',token}));
 }

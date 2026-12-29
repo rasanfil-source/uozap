@@ -14,7 +14,13 @@ $entered=$false
 try {
   if($Target -eq 'Engine') {
     # Until Apps Script is verified, keep the old cadence as a fallback.
-    if($AlarmReady){[System.IO.File]::WriteAllText($clockPath,$clock.Replace('* * * * *','0 */6 * * *'))}
+    if($AlarmReady){
+      $policy=Join-Path $project 'timing.mjs'
+      $cron=& $node --input-type=module -e "import {pathToFileURL} from 'node:url'; console.log((await import(pathToFileURL(process.argv[1]))).safetyCron)" $policy
+      if($LASTEXITCODE -ne 0 -or $cron -notmatch '^\*/[1-9][0-9]? \* \* \* \*$'){throw 'Intervallo di sicurezza non valido'}
+      if(!$clock.Contains("schedule:'* * * * *'")){throw 'Configurazione timer inattesa'}
+      [System.IO.File]::WriteAllText($clockPath,$clock.Replace('* * * * *',$cron))
+    }
     $siteId=(Get-Content -Raw (Join-Path $PSScriptRoot 'engine.json') | ConvertFrom-Json).id
     [System.IO.File]::WriteAllText($config,[System.IO.File]::ReadAllText((Join-Path $project 'netlify.engine.toml')))
   }
