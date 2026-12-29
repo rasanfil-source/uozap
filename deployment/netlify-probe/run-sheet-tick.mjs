@@ -14,7 +14,7 @@ export async function runSheetTick({ env, blobs, journal, key, bufferJSON, openW
     tabs: { messages: 'Messaggi', contacts: 'Rubrica', groups: 'Gruppi' },
     timezone: 'Europe/Rome', defaultCountryCode: '39', maxLateMs: 7_200_000,
     delayMinMs: 3000, delayMaxMs: 8000, dryRun: !selfTest && env.DRY_RUN !== 'false',
-    continueAfterTimeBudget: Boolean(maxRunMs),
+    reportClaimFailures: true, continueAfterTimeBudget: Boolean(maxRunMs),
   };
   const sheet = new GoogleSheet(cfg, privateLog, {
     credentialsJson: env.GOOGLE_SERVICE_ACCOUNT_JSON, sheetsOnly: true,

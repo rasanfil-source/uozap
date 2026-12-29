@@ -83,7 +83,12 @@ export class Scheduler {
     await this.wa.prepare?.();
     this.rubrica = await this.sheet.readRubrica();
     due.sort((a, b) => a.when - b.when || a.row - b.row);
-    for (const r of due) { if (this.stopping) break; await this.#process(r); }
+    let claimFailed = false;
+    for (const r of due) {
+      if (this.stopping) break;
+      if (await this.#process(r) === false) claimFailed = true;
+    }
+    if (claimFailed && this.cfg.reportClaimFailures) throw Object.assign(new Error('Prenotazione sul foglio non riuscita'), { code: 'SHEET_CLAIM' });
   }
 
   async #note(r, note) {
@@ -166,9 +171,13 @@ export class Scheduler {
     if (this.stopping) return;
     const token = `in corso · ${this.cfg.dryRun ? 'prova' : 'live'} · ${this.instanceId} · ${this.now()}`;
     try {
-      if (!(await this.sheet.update(r.id, { status: 'IN INVIO', note: token }))) return;
-      if (!(await this.#claimValid(r, token))) return;
-    } catch (e) { if (e.fatal) throw e; this.log.warn(`Prenotazione non riuscita: ${e.message}`); return; }
+      if (!(await this.sheet.update(r.id, { status: 'IN INVIO', note: token }))) throw Error('Riga non aggiornata');
+      if (!(await this.#claimValid(r, token))) throw Error('Prenotazione non confermata');
+    } catch (e) {
+      if (e.fatal) throw e;
+      this.log.warn(`Prenotazione non riuscita: ${e.message}`);
+      return false;
+    }
     const sent = { ...prev.sent };
     const jids = Object.fromEntries(Object.entries(prev.jids || {}).filter(([, rec]) => sent[rec]));
     const labels = { ...prev.labels };

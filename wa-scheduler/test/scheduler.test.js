@@ -445,3 +445,15 @@ test('config: senza DRY_RUN esplicito=false il programma NON invia', () => {
   assert.equal(loadConfig({ DRY_RUN: 'true' }).dryRun, true);
   assert.equal(loadConfig({ DRY_RUN: 'false' }).dryRun, false);
 });
+
+test('cloud: errore di prenotazione segnalato e recupero senza duplicati', async () => {
+  const { wa, sheet, sched, cfg } = setup([{ date: '17/11/2026 09:00', to: 'Catechisti', text: 'Test' }]);
+  cfg.reportClaimFailures = true;
+  sheet.claimFails = true;
+  await assert.rejects(sched.tick(), { code: 'SHEET_CLAIM' });
+  assert.equal(wa.sent.length, 0);
+  sheet.claimFails = false;
+  await sched.tick();
+  await sched.tick();
+  assert.equal(wa.sent.length, 1);
+});

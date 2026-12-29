@@ -17,6 +17,8 @@ function showEconomy(data){
     if(g.stop)lines.push('Programmazione sospesa per protezione. Correggi il problema prima di riattivarla.');
     else if(g.phase)lines.push(g.phase==='running'?'Elaborazione in corso':'Avvio in attesa');
     else if(g.next>Date.now())lines.push('Controllo sospeso fino alle '+new Date(g.next).toLocaleTimeString('it-IT'));
+    if(g.reason==='PRENOTAZIONE_FOGLIO')lines.push('Prenotazione fallita. Verifica i permessi di scrittura del foglio Messaggi e gli ID delle righe.');
+    if(g.reason==='RIGHE_INVARIATE')lines.push('Controlla Stato, Esito e Azione nel foglio Messaggi prima di riprendere.');
     if(g.reason)lines.push(g.reason+' · '+g.failures+'/3');
     if(g.elapsed)lines.push('Ultimo lavoro automatico: '+(g.elapsed/1000).toFixed(1)+' s · circa '+(g.elapsed/360000).toFixed(4)+' crediti a 1 GB (solo elaborazione)');
   }

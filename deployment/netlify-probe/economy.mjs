@@ -1,7 +1,8 @@
 import {randomUUID,createHash} from 'node:crypto';
-import {needsWork} from './pending-work.mjs';
+import {pendingRows} from './pending-work.mjs';
 const minute=60000, name='automatic-v1';
 export function diagnosis(e,stage){
+  if(e?.code==='SHEET_CLAIM')return 'PRENOTAZIONE_FOGLIO';
   const msg=String(e?.message||'');
   if(e?.code==='SESSION_BUSY'||msg==='Session already in use')return 'SESSIONE_OCCUPATA';
   if(/Abbinamento mancante|WhatsApp scollegato/.test(msg))return 'WHATSAPP_SCOLLEGATO';
@@ -37,7 +38,7 @@ export async function schedule(db,cfg,read,send){
   if(s.phase)return save(fault(s,'LAVORO_SCADUTO'));
   let rows;
   try{rows=await read()}catch(e){return save(fault(s,diagnosis(e,'LETTURA')))}
-  const pending=rows.filter(row=>needsWork([row],now,cfg.dryRun));
+  const pending=pendingRows(rows,now,cfg.dryRun);
   await db.setJSON('clock',{at:now});
   if(!pending.length){
     if(s.failures||s.hash)await save({});

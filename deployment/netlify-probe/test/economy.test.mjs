@@ -59,3 +59,28 @@ test('elaborazione lunga non si sovrappone e la coda svuotata annulla i contator
 test('nessun testo privato in diagnostica',()=>{
  assert.equal(diagnosis(Error('dato privato'),'LAVORO'),'LAVORO');
 });
+
+test('righe già segnalate non fermano le nuove programmazioni',async t=>{
+  const r=rig(t), [valid]=r.values;
+  r.values=[
+    [...valid.slice(0,3),'','⚠ ID duplicato: controlla','dup'],
+    [...valid.slice(0,3),'INVIATO','',' dup '],
+    [valid[0],';','test','','⚠ manca il destinatario','bad'],
+    [valid[0],'demo','test','','⚠ sondaggio non valido','poll-test','','{'],
+    ['','','','IN INVIO','','vuota']
+  ];
+  for(let i=0;i<30;i++){await r.tick();r.advance(1)}
+  assert.equal(r.jobs.length,0);
+  r.values.push(valid);
+  await r.tick();assert.equal(r.jobs.length,1);
+  await r.run(()=>{valid[3]='INVIATO'});
+  await r.tick();assert.deepEqual(r.state(),{});
+  r.values.splice(1,1);
+  await r.tick();assert.equal(r.jobs.length,2);
+});
+test('prenotazione fallita distinta da righe invariate',async t=>{
+  const r=rig(t);await r.tick();
+  await r.run(()=>{throw Object.assign(Error('privato'),{code:'SHEET_CLAIM'})});
+  assert.equal(r.state().reason,'PRENOTAZIONE_FOGLIO');
+  r.advance(5);await r.tick();assert.equal(r.jobs.length,2);
+});
