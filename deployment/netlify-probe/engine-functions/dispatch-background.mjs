@@ -1,3 +1,4 @@
+import {refreshAlarm} from '../alarm.mjs';
 import {execute,diagnosis} from '../economy.mjs';
 import { verifyMachine } from '../machine-auth.mjs';
 import { attachmentStore } from '../attachments.mjs';
@@ -19,14 +20,14 @@ export default async function(request) {
   const cfg=await settings();
   if(!['tick','restore','pair'].includes(action)) return;
   const blobs=store('your-google-project-session');
-  const work=async()=>{
+  const work=async(eligible)=>{
     const key=await sessionKey();
     if(action==='tick') {
       const canContinue = async () => {
         const current = await settings();
         return !current.paused && current.dryRun === cfg.dryRun;
       };
-      await runSheetTick({env:{...process.env,DRY_RUN:cfg.dryRun?'true':'false'},blobs,journal:store('ritmo-message-journal'),key,bufferJSON:runtime.BufferJSON,openWhatsApp:cloudWhatsApp,attachments:attachmentStore(store('ritmo-attachments'),key),canContinue,leaseMs:1_200_000,maxRunMs:720_000});
+      await runSheetTick({eligible,env:{...process.env,DRY_RUN:cfg.dryRun?'true':'false'},blobs,journal:store('ritmo-message-journal'),key,bufferJSON:runtime.BufferJSON,openWhatsApp:cloudWhatsApp,attachments:attachmentStore(store('ritmo-attachments'),key),canContinue,leaseMs:1_200_000,maxRunMs:720_000});
       await notice({status:'ready',dryRun:cfg.dryRun,message:'Ultima elaborazione completata'}).catch(()=>console.warn('Ritmo: stato non aggiornato'));
     } else {
       const seal=sessionEnvelope(key,'pairing-notice');
@@ -39,7 +40,9 @@ export default async function(request) {
       });
     }
   };
-  if(action==='tick')await execute(controls(),token,cfg,work);
+  if(action==='tick'){
+    if(await execute(controls(),token,cfg,work))await refreshAlarm();
+  }
   else try{await work()}catch(e){
     await notice({status:'error',message:'Collegamento non riuscito · '+diagnosis(e,'SESSIONE')});
   }

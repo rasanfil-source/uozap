@@ -18,14 +18,14 @@ function rig(t){
     tick:()=>schedule(db,cfg,r.read,r.send),run:(fn,token=jobs.at(-1))=>execute(db,token,cfg,fn)};
   return r;
 }
-test('1440 minuti di guasto: solo tre avvii, attese 5 e 15, riarmo esplicito',async t=>{
+test('1440 minuti di guasto: quattro avvii, attese 5, 15 e 30, riarmo esplicito',async t=>{
  const r=rig(t),at=[];
  for(let i=0;i<1440;i++){
    await r.tick();await r.run(()=>{at.push(i);throw Error('WhatsApp scollegato')});r.advance(1);
  }
- assert.deepEqual(at,[0,5,20]);assert.equal(r.reads,3);assert.ok(r.state().stop);
+ assert.deepEqual(at,[0,5,20,50]);assert.equal(r.reads,4);assert.ok(r.state().stop);
  assert.equal(r.state().reason,'WHATSAPP_SCOLLEGATO');
- assert.equal(await reset(r.db),true);await r.tick();assert.equal(r.jobs.length,4);
+ assert.equal(await reset(r.db),true);await r.tick();assert.equal(r.jobs.length,5);
  assert.equal(await reset(r.db),false);
 });
 test('timer simultanei e riconsegne del medesimo lavoro',async t=>{
@@ -34,10 +34,11 @@ test('timer simultanei e riconsegne del medesimo lavoro',async t=>{
  await Promise.all([r.run(()=>hits++),r.run(()=>hits++)]);await r.run(()=>hits++);
  assert.equal(hits,1);assert.ok(!('hash' in summary(r.state())));
 });
-test('nessun avanzamento sul foglio ferma il ciclo',async t=>{
+test('nessun avanzamento isola la riga senza fermare il ciclo',async t=>{
  const r=rig(t);
  for(let i=0;i<100;i++){await r.tick();await r.run(()=>{});r.advance(1)}
- assert.equal(r.jobs.length,3);assert.equal(r.state().reason,'RIGHE_INVARIATE');assert.ok(r.state().stop);
+ assert.equal(r.jobs.length,4);assert.equal(r.state().reason,'RIGHE_INVARIATE');assert.ok(!r.state().stop);
+ assert.deepEqual(summary(r.state()).isolated,[2]);
 });
 test('pausa, cambio modalità e coda vuota',async t=>{
  const r=rig(t);r.cfg.paused=true;await r.tick();assert.equal(r.reads,0);
@@ -47,7 +48,7 @@ test('pausa, cambio modalità e coda vuota',async t=>{
 test('guasti lettura e mancata accettazione',async t=>{
  const r=rig(t);r.read=()=>{throw Error('Google')};await r.tick();assert.equal(r.state().failures,1);
  r.advance(5);r.read=()=>r.values;r.send=()=>({status:500});await r.tick();assert.equal(r.state().failures,2);
- r.advance(15);await r.tick();assert.ok(r.state().stop);
+ r.advance(15);await r.tick();assert.equal(r.state().failures,3);r.advance(30);await r.tick();assert.ok(r.state().stop);
 });
 test('scadenza di una prenotazione e token tardivo',async t=>{
  const r=rig(t);await r.tick();r.advance(3);await r.tick();let n=0;await r.run(()=>n++);assert.equal(n,0);assert.equal(r.state().failures,1);
@@ -83,4 +84,32 @@ test('prenotazione fallita distinta da righe invariate',async t=>{
   await r.run(()=>{throw Object.assign(Error('privato'),{code:'SHEET_CLAIM'})});
   assert.equal(r.state().reason,'PRENOTAZIONE_FOGLIO');
   r.advance(5);await r.tick();assert.equal(r.jobs.length,2);
+});
+test('sveglia spostata, anticipata e cancellata senza avviare WhatsApp',async t=>{
+  const r=rig(t), now=Date.now();
+  r.values[0][0]='24/12/2026 14:30';
+  assert.equal(await r.tick(),now+810*60000);
+  r.values[0][0]='24/12/2026 01:10';
+  assert.equal(await r.tick(),now+10*60000);
+  r.values=[]; assert.equal(await r.tick(),0);
+  assert.equal(r.jobs.length,0);
+});
+test('un ID fermo non rallenta un invio nuovo e segue la riga dopo il riordino',async t=>{
+  const r=rig(t), times=[];
+  for(let i=0;i<55;i++){
+    if(i===2 || i===52)r.values.unshift(['24/12/2026 00:00','demo','nuovo','','','id'+i]);
+    await r.tick();
+    await r.run(eligible=>{
+      if(eligible({id:'abc'}))times.push(i);
+      if(i===2 || i===52){
+        assert.ok(eligible({id:'id'+i}));
+        assert.ok(!eligible({id:'abc'}));
+        r.values[0][3]='INVIATO';
+      }
+    });
+    r.advance(1);
+  }
+  assert.deepEqual(times,[0,5,20,50]);
+  assert.deepEqual(summary(r.state()).isolated,[4]);
+  assert.ok(await reset(r.db));
 });

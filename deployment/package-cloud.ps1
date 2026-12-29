@@ -8,7 +8,7 @@ foreach($folder in @('src','test','web','scripts')){Copy-Item -LiteralPath (Join
 foreach($file in @('package.json','package-lock.json','.env.example','README.md','QUICKSTART.md')){Copy-Item -LiteralPath (Join-Path $workspace "wa-scheduler/$file") -Destination $worker -Force}
 $cloud=Join-Path $stage 'deployment/netlify-probe'
 New-Item -ItemType Directory -Force -Path $cloud | Out-Null
-foreach($folder in @('engine-functions','panel-functions','engine-public','public','test')){Copy-Item -LiteralPath (Join-Path $PSScriptRoot "netlify-probe/$folder") -Destination $cloud -Recurse -Force}
+foreach($folder in @('alarm-script','engine-functions','panel-functions','engine-public','public','test')){Copy-Item -LiteralPath (Join-Path $PSScriptRoot "netlify-probe/$folder") -Destination $cloud -Recurse -Force}
 Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'netlify-probe') -File | Where-Object {$_.Extension -in @('.mjs','.toml') -or $_.Name -in @('package.json','package-lock.json','.nvmrc')} | ForEach-Object {Copy-Item -LiteralPath $_.FullName -Destination $cloud -Force}
 $files=Get-ChildItem -LiteralPath $stage -Recurse -File
 $forbidden=$files | Where-Object {$_.Name -eq '.env' -or $_.Name -match 'service.account|your-google-project-.*\.json' -or $_.FullName -match '[\\/]data[\\/]auth[\\/]|[\\/]\.netlify[\\/]'}

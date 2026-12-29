@@ -32,12 +32,13 @@ export class Scheduler {
     const { rows } = await this.sheet.readMessages();
     const counts = new Map();
     for (const r of rows) if (r.id) counts.set(r.id, (counts.get(r.id) || 0) + 1);
-    const fresh = rows.filter(r => !blank(r) && !r.id);
+    const selected = this.cfg.eligible ? rows.filter(this.cfg.eligible) : rows;
+    const fresh = selected.filter(r => !blank(r) && !r.id);
     for (const r of fresh) r.id = crypto.randomUUID();
     await this.sheet.setIds(fresh);
 
     const usable = [];
-    for (const r of rows) {
+    for (const r of selected) {
       if (blank(r)) continue;
       if (counts.get(r.id) > 1) {
         await this.sheet.annotate?.(r.row, '⚠ ID duplicato: cancella Stato, Esito, ID e Azione solo nella COPIA da inviare.', r.id);
@@ -194,6 +195,7 @@ export class Scheduler {
         return;
       }
     }
+    let retrySafe = false;
     let uncertain = false;
     for (const rec of r.recipients) {
       if (sent[rec]) continue;
@@ -244,6 +246,7 @@ export class Scheduler {
       } catch (e) {
         this.sentInTick = true;
         if (e.definitelyNotSent === true) {
+          retrySafe = true;
           failed[rec] = e.message;
           await this.state.set(r.id, { inflight: null, inflightJid: null, decisionCode: null });
         } else {
@@ -261,6 +264,12 @@ export class Scheduler {
       this.log.info(`${this.cfg.dryRun ? 'Simulato' : 'Inviato'} a ${rec} (riga ${r.row}).`);
     }
     if (uncertain) { await this.#finish(r, 'DA VERIFICARE', this.#uncertainNote(r, await this.state.get(r.id))); return; }
+    if (retrySafe && this.cfg.eligible) {
+      // Only a confirmed non-delivery can enter the automatic retry queue.
+      // Keep the journal of delivered recipients and the original deadline.
+      await this.sheet.update(r.id, { status: 'DA INVIARE', note: 'Invio non riuscito · verifica i tentativi nel pannello Ritmo' });
+      return;
+    }
     const missing = r.recipients.filter(x => !sent[x]);
     if (!missing.length) {
       await this.#finish(r, this.cfg.dryRun ? 'SIMULATO' : 'INVIATO', `${this.cfg.dryRun ? 'PROVA: nulla inviato. Simulato' : 'Inviato'} il ${formatLocal(this.now(), tz)} a: ${r.recipients.join('; ')}`);

@@ -1,0 +1,30 @@
+import {createHmac} from 'node:crypto';
+import {schedule} from './economy.mjs';
+import {engineRequest} from './machine-auth.mjs';
+import {settings,controls} from './engine-state.mjs';
+import {sheetValues} from './lite-sheet.mjs';
+
+export async function tick(context){
+  return schedule(controls(),await settings(),()=>sheetValues(process.env),token=>
+    engineRequest(context.site.url.replace(/\/$/,''),process.env.RITMO_MACHINE_KEY,
+      '/.netlify/functions/dispatch-background',{action:'tick',token}));
+}
+
+// The only instruction accepted by Apps Script is to recompute the next alarm.
+export async function refreshAlarm(){
+  const url=process.env.RITMO_ALARM_URL, key=process.env.RITMO_ALARM_KEY;
+  if(!url && !key)return true; // legacy minute timer during migration
+  try{
+    if(!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(url) ||
+       !/^[a-f0-9]{64}$/.test(key||'')) throw Error('Configurazione sveglia');
+    const stamp=String(Date.now());
+    const signature=createHmac('sha256',key).update('refresh:'+stamp).digest('hex');
+    const res=await fetch(url,{method:'POST',body:JSON.stringify({stamp,signature}),
+      signal:AbortSignal.timeout(18000)});
+    if(!res.ok || (await res.text()).trim()!=='ok')throw Error('Sveglia non confermata');
+    return true;
+  }catch{
+    console.warn('Ritmo: aggiornamento sveglia non confermato');
+    return false;
+  }
+}

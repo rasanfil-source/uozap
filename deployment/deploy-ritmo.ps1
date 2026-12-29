@@ -1,8 +1,10 @@
-param([Parameter(Mandatory)][ValidateSet('Engine','Panel')][string]$Target,[switch]$Production)
+param([Parameter(Mandatory)][ValidateSet('Engine','Panel')][string]$Target,[switch]$Production,[switch]$AlarmReady)
 $ErrorActionPreference='Stop'
 $project=Join-Path $PSScriptRoot 'netlify-probe'
 $config=Join-Path $project 'netlify.toml'
 $original=[System.IO.File]::ReadAllText($config)
+$clockPath=Join-Path $project 'engine-functions/clock.mjs'
+$clock=[System.IO.File]::ReadAllText($clockPath)
 if (!$Production) { throw 'Anteprime remote disabilitate. Eseguire i test locali.' }
 $node=(Get-Command node.exe -ErrorAction Stop).Source
 $cli=(Get-Command netlify.cmd -ErrorAction Stop).Source
@@ -11,6 +13,8 @@ $siteId='0046ce11-e178-4ec1-9e7e-27b66da28b72'
 $entered=$false
 try {
   if($Target -eq 'Engine') {
+    # Until Apps Script is verified, keep the old cadence as a fallback.
+    if($AlarmReady){[System.IO.File]::WriteAllText($clockPath,$clock.Replace('* * * * *','0 */6 * * *'))}
     $siteId=(Get-Content -Raw (Join-Path $PSScriptRoot 'engine.json') | ConvertFrom-Json).id
     [System.IO.File]::WriteAllText($config,[System.IO.File]::ReadAllText((Join-Path $project 'netlify.engine.toml')))
   }
@@ -30,6 +34,7 @@ try {
   & $cli @arguments
   if($LASTEXITCODE -ne 0){throw "Deployment failed: $LASTEXITCODE"}
 } finally {
+  if ($Target -eq 'Engine' -and $AlarmReady) { [System.IO.File]::WriteAllText($clockPath,$clock) }
   if ($entered) { Pop-Location }
   [System.IO.File]::WriteAllText($config,$original)
 }

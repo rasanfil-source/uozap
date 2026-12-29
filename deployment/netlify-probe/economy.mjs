@@ -1,3 +1,4 @@
+import {parseSheetDate} from '../../wa-scheduler/src/util.js';
 import {randomUUID,createHash} from 'node:crypto';
 import {pendingRows} from './pending-work.mjs';
 const minute=60000, name='automatic-v1';
@@ -17,39 +18,85 @@ export async function snapshot(db){
   return {state:record?.data||{},save:async next=>
     (await db.setJSON(name,next,record?{onlyIfMatch:record.etag}:{onlyIfNew:true})).modified};
 }
+const delays=[5,15,30];
+const digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 export function summary(s){
   const {reason,stop=false,next=0,failures=0,phase,at,elapsed=0}=s;
-  return {reason,stop,next,failures,phase,at,elapsed};
+  const retries=Object.values(s.retries||{});
+  const isolated=retries.filter(x=>!x.next).map(x=>x.row);
+  const waiting=retries.filter(x=>x.next>Date.now()).map(({row,next,count})=>({row,next,count}));
+  return {reason,stop,next,failures,phase,at,elapsed,isolated,waiting};
 }
 export async function reset(db){
   const {state,save}=await snapshot(db);
-  return !!state.stop && await save({});
+  if(state.phase || (!state.stop && !summary(state).isolated.length))return false;
+  return save({});
 }
 function fault(s,reason,elapsed=0){
-  const failures=(s.failures||0)+1,stop=failures>=3;
+  const failures=(s.failures||0)+1,stop=failures>delays.length;
   const at=Date.now();
-  return {failures,stop,reason,at,elapsed,next:stop?0:at+(failures===1?5:15)*minute};
+  return {retries:s.retries||{},failures,stop,reason,at,elapsed,next:stop?0:at+delays[failures-1]*minute};
+}
+
+// Keep only fingerprints, sheet positions and retry times in the control store.
+export function plan(rows,cfg,s,now=Date.now()){
+  const completed=new Set(s.completed||[]);
+  const pending=new Set(pendingRows(rows,now,cfg.dryRun));
+  const retries={}, batch=[];
+  let next=0;
+  function wake(t){if(t && (!next||t<next))next=t}
+  rows.forEach((v,i)=>{
+    const row=i+2, id=String(v[5]??'').trim();
+    if(!pending.has(v)){
+      if(id && id!=='ritmo-collaudo-reale-01' && ['', 'DA INVIARE'].includes(String(v[3]||'').trim().toUpperCase())){
+        const when=parseSheetDate(v[0],'Europe/Rome');
+        if(when>now)wake(when);
+      }
+      return;
+    }
+    const key=digest([cfg.dryRun,v[0],v[1],v[2],id,v[6]||'',v[7]||'',
+      String(v[3]||'').trim().toUpperCase()==='DA INVIARE'?'':v[3]||'']);
+    let retry=s.retries?.[key];
+    if(completed.has(key)){
+      const count=(retry?.count||0)+1;
+      retry={count,next:count>delays.length?0:s.at+delays[count-1]*minute};
+    }
+    if(retry){
+      retries[key]={...retry,row};
+      if(!retry.next || retry.next>now){wake(retry.next);return}
+    }
+    batch.push({key,row,identity:digest(id||row)});
+  });
+  return {batch,retries,next};
 }
 export async function schedule(db,cfg,read,send){
-  if(cfg.paused)return;
+  if(cfg.paused)return 0;
   const {state:s,save}=await snapshot(db);
   const now=Date.now();
-  if(s.stop||s.next>now)return;
-  if(s.phase)return save(fault(s,'LAVORO_SCADUTO'));
-  let rows;
-  try{rows=await read()}catch(e){return save(fault(s,diagnosis(e,'LETTURA')))}
-  const pending=pendingRows(rows,now,cfg.dryRun);
-  await db.setJSON('clock',{at:now});
-  if(!pending.length){
-    if(s.failures||s.hash)await save({});
-    return;
+  if(s.stop)return 0; // Existing safety stops require an explicit reset.
+  if((s.phase||s.failures) && s.next>now)return s.next;
+  async function fail(reason){
+    const value=fault(s,reason);
+    await save(value);
+    return value.next;
   }
-  const hash=createHash('sha256').update(JSON.stringify([cfg.dryRun,pending])).digest('hex');
-  if(s.hash===hash && !s.reason)
-    return save({...fault(s,'RIGHE_INVARIATE'),hash});
+  if(s.phase)return fail('LAVORO_SCADUTO');
+  let rows;
+  try{rows=await read()}catch(e){return fail(diagnosis(e,'LETTURA'))}
+  const {batch,retries,next}=plan(rows,cfg,s,now);
+  await db.setJSON('clock',{at:now});
+  if(!batch.length){
+    const waiting=Object.values(retries);
+    const idle=waiting.length?{retries,next,reason:s.rowReason||'RIGHE_INVARIATE',rowReason:s.rowReason}:next?{next}:{};
+    if(Object.keys(s).length||next){
+      if(!await save(idle))return now+minute;
+      if(s.completed && waiting.length)console.info('Ritmo: verifica righe',waiting.map(x=>[x.row,x.count]));
+    }
+    return next;
+  }
   const token=randomUUID();
-  if(!await save({token,hash,phase:'queued',dryRun:cfg.dryRun,at:now,next:now+2*minute,
-    failures:s.hash && s.hash!==hash?0:s.failures||0}))return;
+  if(!await save({token,batch,retries,phase:'queued',dryRun:cfg.dryRun,at:now,next:now+2*minute,
+    failures:s.failures||0}))return now+minute;
   try{
     if((await send(token)).status!==202)throw Error('HTTP');
   }catch{
@@ -57,6 +104,7 @@ export async function schedule(db,cfg,read,send){
     if(current.state.token===token && current.state.phase==='queued')
       await current.save(fault(current.state,'AVVIO'));
   }
+  return (await snapshot(db)).state.next||now+minute;
 }
 export async function execute(db,token,cfg,run){
   if(!token)return;
@@ -65,11 +113,15 @@ export async function execute(db,token,cfg,run){
   if(s.token!==token||s.phase!=='queued'||at>=s.next)return;
   if(cfg.paused||s.dryRun!==cfg.dryRun)return save({});
   if(!await save({...s,phase:'running',at,next:at+21*minute}))return;
+  const ids=new Set(s.batch?.map(x=>x.identity));
   let reason;
-  try{await run()}catch(e){reason=diagnosis(e,'ELABORAZIONE')}
+  try{await run(r=>!s.batch||ids.has(digest(r.id||r.row)))}catch(e){reason=diagnosis(e,'ELABORAZIONE')}
   const elapsed=Date.now()-at;
   const current=await snapshot(db);
   if(current.state.token!==token||current.state.phase!=='running')return;
-  const next=reason?fault(s,reason,elapsed):{hash:s.hash,at,elapsed,failures:s.failures};
-  if(await current.save(next) && reason)console.warn('Ritmo',reason,next.failures,elapsed);
+  const next=reason && reason!=='PRENOTAZIONE_FOGLIO'?fault(s,reason,elapsed):{
+    retries:s.retries||{},completed:s.batch?.map(x=>x.key)||[],at:Date.now(),elapsed,rowReason:reason,reason
+  };
+  if(reason)console.warn('Ritmo',reason,'righe',s.batch?.map(x=>x.row),elapsed);
+  return current.save(next);
 }

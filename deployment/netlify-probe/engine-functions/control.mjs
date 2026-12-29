@@ -1,3 +1,4 @@
+import {refreshAlarm} from '../alarm.mjs';
 import {migrate,legacy,parseLists,revision,ListError,LIMIT} from '../sheet-lists.mjs';
 async function sheetClient(){
   const {GoogleSheet}=await import('../../../wa-scheduler/src/sheet.js');
@@ -87,6 +88,7 @@ export default async function(request,context) {
       const r=await engineRequest(context.site.url.replace(/\/$/,''),process.env.RITMO_MACHINE_KEY,'/.netlify/functions/dispatch-background',{action:data.action});
       if(r.status!==202) throw new Error('Worker non disponibile');
     } else return new Response(null,{status:400,headers});
-    return Response.json({ok:true},{headers});
+    const alarmOk=!['add','settings','reset-auto'].includes(data.action) || await refreshAlarm();
+    return Response.json({ok:true,alarmOk},{headers});
   } catch (e) { if(e instanceof ListError)return Response.json({error:e.message},{status:409,headers});return Response.json({error:'Operazione non completata. Controlla lo stato prima di riprovare.'},{status:503,headers}); }
 }

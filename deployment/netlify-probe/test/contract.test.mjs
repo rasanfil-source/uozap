@@ -18,6 +18,7 @@ test('timer, dispatch firmato, blocco e riarmo dal pannello con Fogli offline',a
   const mocks={'@netlify/blobs':'export const getStore=()=>globalThis.memory','qrcode':'export default {}',
     'pino':'export default ()=>({})','@whiskeysockets/baileys':'export const BufferJSON={}',
     '../lite-sheet.mjs':'export const sheetValues=async()=>globalThis.rows()',
+    './lite-sheet.mjs':'export const sheetValues=async()=>globalThis.rows()',
     '../run-sheet-tick.mjs':'export const runSheetTick=()=>globalThis.work()'};
   const hooks=registerHooks({resolve(s,c,next){
     return Object.hasOwn(mocks,s)?{shortCircuit:true,url:'data:text/javascript,'+encodeURIComponent(mocks[s])}:next(s,c)
@@ -38,14 +39,14 @@ test('timer, dispatch firmato, blocco e riarmo dal pannello con Fogli offline',a
   });
   const call=(value,origin='https://test.invalid')=>api(new Request('https://test.invalid/',{method:value?'POST':'GET',headers:{origin},body:JSON.stringify(value)}),{user:{email:'test@example.invalid'}});
   for(let i=0;i<60;i++){await routes.clock(null,{site});now+=60000}
-  assert.equal(starts,3);
+  assert.equal(starts,4);
   globalThis.rows=()=>{throw Error('offline')};
   const info=await (await call()).json();
   assert.ok(info.sheetError && info.economy.stop);assert.equal(info.economy.reason,'WHATSAPP_SCOLLEGATO');
   assert.equal((await call({action:'reset-auto'},'https://wrong.invalid')).status,404);
   assert.equal((await call({action:'reset-auto'})).status,200);
   assert.equal((await call({action:'reset-auto'})).status,400);
-  assert.equal(boot,1);assert.equal(starts,3);
+  assert.equal(boot,1);assert.equal(starts,4);
 });
 test('Fogli usa JWT con autorizzazione limitata e senza retry SDK',async t=>{
   const hooks=registerHooks({resolve(s,c,next){

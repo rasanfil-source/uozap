@@ -7,14 +7,14 @@ import { withNetlifySession } from './netlify-session.mjs';
 // Scheduler messages can include names, numbers and text. Keep them off provider logs.
 const privateLog = { info() {}, warn() {}, error() {} };
 
-export async function runSheetTick({ env, blobs, journal, key, bufferJSON, openWhatsApp, attachments, canContinue, selfTest = false, leaseMs, maxRunMs }) {
+export async function runSheetTick({ eligible, env, blobs, journal, key, bufferJSON, openWhatsApp, attachments, canContinue, selfTest = false, leaseMs, maxRunMs }) {
   if (!env.SHEET_ID || !env.GOOGLE_SERVICE_ACCOUNT_JSON) throw new Error('Configurazione Fogli incompleta');
   const cfg = {
     sheetId: env.SHEET_ID,
     tabs: { messages: 'Messaggi', contacts: 'Rubrica', groups: 'Gruppi' },
     timezone: 'Europe/Rome', defaultCountryCode: '39', maxLateMs: 7_200_000,
     delayMinMs: 3000, delayMaxMs: 8000, dryRun: !selfTest && env.DRY_RUN !== 'false',
-    reportClaimFailures: true, continueAfterTimeBudget: Boolean(maxRunMs),
+    eligible, reportClaimFailures: true, continueAfterTimeBudget: Boolean(maxRunMs),
   };
   const sheet = new GoogleSheet(cfg, privateLog, {
     credentialsJson: env.GOOGLE_SERVICE_ACCOUNT_JSON, sheetsOnly: true,

@@ -457,3 +457,23 @@ test('cloud: errore di prenotazione segnalato e recupero senza duplicati', async
   await sched.tick();
   assert.equal(wa.sent.length, 1);
 });
+
+test('cloud: tentativi solo per i destinatari certamente non raggiunti',async()=>{
+  const {cfg,wa,sched,sheet}=setup([{id:'ok',date:'17/11/2026 09:00',to:'Catechisti;123@g.us',text:'Ciao'},
+    {id:'isolato',date:'17/11/2026 09:00',to:'Catechisti',text:'Altro'}]);
+  cfg.eligible=r=>r.id==='ok';
+  wa.failFor.add('123@g.us');
+  await sched.tick();
+  assert.equal(sheet.rows[0].status,'DA INVIARE');
+  wa.failFor.clear();
+  await sched.tick();
+  assert.deepEqual(wa.sent.map(x=>x.jid),['1203@g.us','123@g.us']);
+  assert.equal(sheet.rows[1].status,'');
+});
+test('cloud: un esito incerto non viene ritentato',async()=>{
+  const {cfg,wa,sched,sheet}=setup([{id:'x',date:'17/11/2026 09:00',to:'Catechisti',text:'Ciao'}]);
+  cfg.eligible=()=>true;
+  wa.uncertainFor.add('1203@g.us');
+  await sched.tick();wa.uncertainFor.clear();await sched.tick();
+  assert.equal(sheet.rows[0].status,'DA VERIFICARE');assert.equal(wa.sent.length,0);
+});
