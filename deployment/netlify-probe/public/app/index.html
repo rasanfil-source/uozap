@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f5f6f1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Ritmo">
+  <title>Ritmo · Messaggi WhatsApp</title>
+  <link rel="manifest" href="./manifest.webmanifest" crossorigin="use-credentials">
+  <link rel="apple-touch-icon" href="./icon-180.png">
+  <link rel="icon" type="image/svg+xml" href="./icon.svg">
+  <link rel="stylesheet" href="./app.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body data-view="write">
+  <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" class="icons" aria-hidden="true">
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-date" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7.5 3v4m9-4v4M3 10h18m-13 4h.3m3.7 0h.3m3.7 0h.3M8 17.5h.3m3.7 0h.3"/></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24"><path d="M6 18 18 6M6 6h12v12"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4.5 21a7.5 6 0 0 1 15 0"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.6"/><path d="M2.5 20a6.5 5.5 0 0 1 13 0m.5-15.5a3.5 3.5 0 0 1 0 7m2 3.5q3.5 1 3.5 5"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 5v5h-5M4 19v-5h5m11-4a8.3 8.3 0 0 0-15-3m14 10a8.3 8.3 0 0 1-15-3"/></symbol>
+    <symbol id="i-smile" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.5q3.5 4 7 0M9 10h.1m5.8 0h.1"/></symbol>
+    <symbol id="i-plane" viewBox="0 0 24 24"><path d="M21 3 3 10.1 10.5 13.5 14 21zM10.5 13.5 21 3"/></symbol>
+    <symbol id="i-controls" viewBox="0 0 24 24"><path d="M3 7h3m5 0h10M3 17h10m5 0h3"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M6 18 18 6"/></symbol>
+    <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M13 5H6a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-7M10 15l4-1 7-8-3-3-7.5 7.7z"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4.5 4.5L19 7"/></symbol>
+    <symbol id="i-install" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></symbol>
+    <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M6 18a4.5 4.5 0 0 1-.7-8.94A6.4 6.4 0 0 1 17.6 10a4 4 0 1 1 .4 8H6Z"/></symbol>
+  </svg>
+  <header class="top">
+    <div class="wrap bar">
+      <div class="wordmark"><img src="./icon.svg" width="40" height="40" alt="">ritmo<span>.</span></div>
+      <span class="product">WhatsApp</span>
+      <button id="mode" class="mode" aria-label="Stato del servizio"><i></i><span id="status">Connessione…</span></button>
+      <button class="round" id="options" aria-label="Opzioni e installazione" title="Opzioni e installazione"><svg><use href="#i-controls"/></svg></button>
+    </div>
+  </header>
+  <main class="wrap">
+    <nav class="switch" aria-label="Viste">
+      <button id="write" aria-pressed="true"><svg><use href="#i-pencil"/></svg>Scrivi</button>
+      <button id="agenda" aria-pressed="false"><svg><use href="#i-clock"/></svg>Messaggi <span id="mobileCount"></span></button>
+    </nav>
+    <div id="warning" class="notice" role="status" hidden><span id="warningText"></span><button id="retry">Aggiorna</button></div>
+    <noscript>Attiva JavaScript per utilizzare Ritmo.</noscript>
+    <div class="grid">
+      <section class="compose" aria-labelledby="composerTitle">
+        <div class="title-line">
+          <h1 id="composerTitle">Nuovo messaggio</h1>
+          <svg class="flight" viewBox="0 0 150 64" aria-hidden="true">
+            <path d="M2 42c23 13 64 6 58-12C56 18 36 26 45 42c8 14 38 13 56-5" fill="none" stroke="#63917b" stroke-width="1.7" stroke-linecap="round" stroke-dasharray="3 5.5"/>
+            <g stroke="#174e3f" stroke-linejoin="round" stroke-width="1.8">
+              <path d="m91 22 54-17-24 47-8-19Z" fill="#d5f592"/>
+              <path d="m113 33-5 13 2-18 35-23Z" fill="#80b89a"/><path d="m108 46 8-7-3-6Z" fill="#275f4f"/>
+            </g>
+          </svg>
+        </div>
+        <form id="composer" autocomplete="off" novalidate>
+          <fieldset id="fields">
+            <div class="row"><label for="to">Destinatario</label><button type="button" class="link" id="self"><svg><use href="#i-user"/></svg>Me stesso</button></div>
+            <div class="recipient">
+              <div class="input-line">
+                <svg><use href="#i-users"/></svg>
+                <div id="chips"><input id="to" autocomplete="off" maxlength="1000" placeholder="Nome, gruppo o numero" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="suggestions" spellcheck="false" enterkeyhint="next" aria-describedby="hint"></div>
+                <button id="toggle" type="button" class="plain" aria-label="Mostra Rubrica e destinatari recenti"><svg><use href="#i-down"/></svg></button>
+              </div>
+              <div class="floating" id="recents" hidden><div id="hint">Scrivi un nome della Rubrica, un gruppo o un numero. Premi Invio per aggiungere altre persone.</div><div id="suggestions" role="listbox" aria-label="Rubrica e destinatari recenti"></div></div>
+            </div>
+            <div id="individual" class="tiny" hidden>Ogni destinatario riceverà un messaggio separato.</div>
+            <div class="row"><label for="message">Messaggio</label></div>
+            <div class="message-area">
+              <textarea rows="4" id="message" maxlength="4000" placeholder="Scrivi il tuo messaggio…" dir="auto"></textarea>
+              <div class="editor-tools">
+                <button type="button" id="smile" class="plain" aria-label="Inserisci emoji" aria-expanded="false" aria-controls="emoji"><svg><use href="#i-smile"/></svg></button>
+                <span id="count">0 / 4000</span>
+              </div>
+              <div id="emoji" class="floating" hidden></div>
+            </div>
+            <div class="row"><span id="when">Quando</span><span class="tiny"><svg><use href="#i-globe"/></svg>Ora italiana</span></div>
+            <div class="dates" role="group" aria-labelledby="when">
+              <label class="picker"><svg><use href="#i-date"/></svg><span id="dayLabel"></span><input type="date" id="day" aria-label="Data italiana" required><svg><use href="#i-down"/></svg></label>
+              <label class="picker"><svg><use href="#i-clock"/></svg><span id="timeLabel"></span><input type="time" id="time" aria-label="Ora italiana" required><svg><use href="#i-down"/></svg></label>
+            </div>
+            <div class="presets" id="presets" role="group" aria-label="Orari rapidi"></div>
+            <div id="error" class="notice" role="alert" hidden></div>
+            <button type="button" class="link" id="checked" hidden>Ho controllato il foglio</button>
+            <button type="submit" class="primary" id="schedule" disabled><svg><use href="#i-plane"/></svg><span id="scheduleText">Programma messaggio</span></button>
+          </fieldset>
+        </form>
+      </section>
+      <section class="queue" aria-labelledby="queueTitle">
+        <div class="title-line">
+          <h2 id="queueTitle">I tuoi messaggi</h2>
+          <button type="button" class="plain" id="reload" title="Aggiorna" aria-label="Aggiorna messaggi"><svg><use href="#i-refresh"/></svg></button>
+        </div>
+        <div class="tabs">
+          <button id="pending" aria-pressed="true">In programma <span id="pendingCount" class="badge">–</span></button>
+          <button id="history" aria-pressed="false">Storico <span id="attention" hidden></span></button>
+        </div>
+        <div id="messages" aria-label="Elenco messaggi"></div>
+        <button id="more" class="link" hidden>Mostra altri messaggi</button>
+        <p class="foot"><svg><use href="#i-cloud"/></svg><span id="footText">Gli invii proseguono anche a dispositivo spento.</span></p>
+      </section>
+    </div>
+  </main>
+  <div id="toast" role="status" hidden></div>
+  <dialog id="settings" aria-labelledby="settingsTitle">
+    <div class="title-line"><h2 id="settingsTitle">Ritmo</h2><button class="plain" aria-label="Chiudi" data-close><svg><use href="#i-close"/></svg></button></div>
+    <p id="health"></p>
+    <div id="external">
+      <a href="/" class="item" target="_blank" rel="noopener noreferrer">Pannello di controllo<svg><use href="#i-up"/></svg></a>
+      <a id="sheet" class="item" hidden target="_blank" rel="noopener noreferrer">Foglio Google<svg><use href="#i-up"/></svg></a>
+      <button id="install" class="item"><span id="installLabel">Installa Ritmo</span><svg><use href="#i-install"/></svg></button>
+      <p id="instructions" hidden>Nel menu del browser scegli «Installa app» o «Aggiungi alla schermata Home». Su iPhone apri Ritmo in Safari e usa il menu Condividi.</p>
+    </div>
+    <h3>Destinatari</h3>
+    <p>Scrivi il nome che usi nella Rubrica, il numero con prefisso oppure il nome esatto del gruppo. Per gruppi omonimi usa l’ID che trovi nel foglio Gruppi.</p>
+    <p>Per aggiungere più destinatari premi Invio dopo ogni nome oppure separali con il punto e virgola. Scrivi parte del nome o del cognome e scegli tra Rubrica e messaggi recenti.</p>
+  </dialog>
+  <dialog id="detail" aria-labelledby="detailTitle">
+    <div class="title-line"><h2 id="detailTitle"></h2><button class="plain" aria-label="Chiudi" data-close><svg><use href="#i-close"/></svg></button></div>
+    <p id="detailDate"></p>
+    <div id="bubble" dir="auto"></div>
+    <strong id="detailStatus"></strong>
+    <p id="detailNote"></p>
+    <button class="item" id="dismiss" hidden></button>
+    <button class="item" id="copy">Usa il testo in un nuovo messaggio<svg><use href="#i-pencil"/></svg></button>
+  </dialog>
+</body>
+</html>

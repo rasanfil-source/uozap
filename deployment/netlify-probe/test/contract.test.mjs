@@ -19,7 +19,7 @@ test('timer, dispatch firmato, blocco e riarmo dal pannello con Fogli offline',a
   globalThis.append=()=>{appends++};
   const mocks={'../../../wa-scheduler/src/sheet.js':'export class GoogleSheet{async appendMessage(){globalThis.append()}}','@netlify/blobs':'export const getStore=()=>globalThis.memory;export const listStores=async()=>({stores:globalThis.stores})','qrcode':'export default {}',
     'pino':'export default ()=>({})','@whiskeysockets/baileys':'export const BufferJSON={}',
-    '../lite-sheet.mjs':'export const sheetValues=async()=>globalThis.rows()',
+    '../lite-sheet.mjs':"export const sheetValues=async(env,range)=>range==='Rubrica!A2:A'?[['Alfa'],[' Alfa '],[],['Beta']]:globalThis.rows()",
     './lite-sheet.mjs':'export const sheetValues=async()=>globalThis.rows()',
     '../run-sheet-tick.mjs':'export const runSheetTick=()=>globalThis.work()'};
   const hooks=registerHooks({resolve(s,c,next){
@@ -75,6 +75,18 @@ test('timer, dispatch firmato, blocco e riarmo dal pannello con Fogli offline',a
   assert.equal((await call(draft)).status,200);
   assert.equal((await call(draft)).status,409);
   assert.equal(appends,1);
+  const mobile=(value,key='')=>api(new Request('https://test.invalid/',{
+    method:value?'POST':'GET',headers:{origin:'https://test.invalid','x-ritmo-view':'app','x-ritmo-add':key},
+    body:JSON.stringify(value)
+  }),{user:{email:'test@example.invalid'}});
+  assert.equal((await (await mobile()).json()).pairing,undefined);
+  assert.equal((await mobile({action:'pair'})).status,400);
+  assert.deepEqual(await (await mobile({action:'directory'})).json(),{names:['Alfa','Beta']});
+  const message={...draft,requestId:undefined};
+  assert.equal((await mobile(message)).status,400);
+  assert.equal((await mobile(message,'a'.repeat(32))).status,200);
+  assert.equal((await mobile(message,'a'.repeat(32))).status,409);
+  assert.equal(appends,2);
   assert.equal(boot,1);assert.equal(starts,4);
 });
 test('Fogli usa JWT con autorizzazione limitata e senza retry SDK',async t=>{

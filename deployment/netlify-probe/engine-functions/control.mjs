@@ -46,6 +46,12 @@ export default async function(request,context) {
     }
     if(request.method!=='POST') return new Response(null,{status:405,headers});
     const data=JSON.parse(raw);
+    if(data.action==='directory'){
+      // Only the label column is needed for suggestions in the installed app.
+      const rows=await sheetValues(process.env,'Rubrica!A2:A');
+      const names=[...new Set(rows.map(row=>String(row[0]??'').trim()).filter(Boolean))];
+      return Response.json({names},{headers});
+    }
     if(data.action==='pair-status'){
       const pairing=await pairingNotice();
       const health=await controls().get('health',{type:'json'});

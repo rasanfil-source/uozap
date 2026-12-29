@@ -1,0 +1,40 @@
+// Un solo identificatore per richiesta, anche se il browser ritrasmette il POST.
+export function addKey(){
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
+}
+export const demo = false;
+export async function request(payload) {
+  const abort = new AbortController();
+  const timeout = setTimeout(()=>abort.abort(),35000);
+  try {
+    const res = await fetch('/.netlify/functions/ritmo-api',{
+      method: payload?'POST':'GET', credentials:'same-origin', mode:'same-origin',
+      cache:'no-store', redirect:'error', signal:abort.signal,
+      headers:{'x-ritmo-view':'app',...(payload?.action==='add'?{'x-ritmo-add':addKey()}:{}),...(payload?{'content-type':'application/json'}:{})},
+      ...(payload ? {body:JSON.stringify(payload)} : {})
+    });
+    if([401,403,404].includes(res.status)) throw new Error('login');
+    if(res.status===409)throw new Error('revision');
+    if(!res.ok || !res.headers.get('content-type')?.includes('application/json')) throw new Error('unavailable');
+    const data = await res.json();
+    if(payload?.action==='directory'){
+      if(!Array.isArray(data?.names)||!data.names.every(n=>typeof n==='string'))throw Error('invalid');
+      return data.names;
+    }
+    if(payload?.action==='catalog'){
+      if(!Array.isArray(data?.catalog)||data.catalog.some(c=>typeof c.name!=='string'||!Number.isInteger(c.count)||c.count<1||c.count>256||!/^[a-f0-9]{64}$/.test(c.revision)))throw new Error('invalid');
+      return data.catalog;
+    }
+    if(payload) {
+      if(data?.ok!==true) throw new Error('unknown');
+      return;
+    }
+    if(!Array.isArray(data?.rows) || !data.rows.every(Array.isArray) ||
+       typeof data.settings?.paused!=='boolean' || typeof data.settings?.dryRun!=='boolean') throw new Error('invalid');
+    // Il QR di abbinamento appartiene solo al pannello amministrativo.
+    const {settings,clock,health,rows,sheetId} = data;
+    if(data.sheetError)throw new Error('sheet');
+    return {settings,clock,health,rows,sheetId,economy:data.economy,
+      hasLists:Number.isInteger(data.listSheet)||Boolean(data.lists?.length)};
+  } finally { clearTimeout(timeout); }
+}

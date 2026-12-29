@@ -1,15 +1,17 @@
 {
-  "id": "/app/",
-  "name": "Ritmo WhatsApp",
+  "name": "Ritmo · Messaggi WhatsApp",
   "short_name": "Ritmo",
+  "description": "Programma i tuoi messaggi WhatsApp e controlla gli invii.",
   "lang": "it",
   "start_url": "/app/",
   "scope": "/app/",
+  "id": "/app/",
   "display": "standalone",
-  "background_color": "#f6f7f2",
-  "theme_color": "#245b49",
+  "background_color": "#f5f6f1",
+  "theme_color": "#f5f6f1",
   "icons": [
-    {"src": "/app/icon-192.png", "sizes": "192x192", "type": "image/png"},
-    {"src": "/app/maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ]
 }

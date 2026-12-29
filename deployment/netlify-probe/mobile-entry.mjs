@@ -1,16 +1,21 @@
-import { readFileSync, writeFileSync } from 'node:fs';
-
-// The app owns its navigation and views. Share only the composer and settings.
-const root = new URL('./public/', import.meta.url);
-const read = (file) => readFileSync(new URL(file, root), 'utf8');
-const panel = read('index.html');
-const composer = panel.match(/<dialog id="composer">[\s\S]*?<\/dialog>/)?.[0];
-const settings = panel.match(/<section class="bottom">[\s\S]*?<\/section>/)?.[0];
-if (!composer || !settings) throw Error('Moduli condivisi di Ritmo incompleti');
-const app = read('app/layout.html');
-if (!app.includes('<!--composer-->') || !app.includes('<!--settings-->'))
-  throw Error('Vista mobile incompleta');
-writeFileSync(
-  new URL('app/index.html', root),
-  app.replace('<!--composer-->', () => composer).replace('<!--settings-->', () => settings),
-);
+// The installed app is versioned independently. Never generate it from the admin panel.
+import { readFileSync, statSync } from 'node:fs';
+const app = new URL('./public/app/', import.meta.url);
+const read = file => readFileSync(new URL(file, app), 'utf8');
+const html = read('index.html');
+const manifest = JSON.parse(read('manifest.webmanifest'));
+if (!html.includes('id="write"') || !html.includes('id="agenda"') ||
+    !html.includes('src="./app.js"') || html.includes('src="/ritmo.js"') ||
+    [manifest.id, manifest.scope, manifest.start_url].some(path => path !== '/app/')) {
+  throw Error('Pagina mobile di Ritmo o percorso di installazione non valido');
+}
+const assets = [
+  'sw.js', 'api.js', 'model.js', 'scheduler-utils.js', 'fonts/ofl.txt',
+  ...manifest.icons.map(icon => icon.src),
+  ...Array.from(html.matchAll(/(?:src|href)="(\.\/[^"]+)"/g), match => match[1]),
+  ...Array.from(read('app.css').matchAll(/url\("(\.\/[^"]+)"\)/g), match => match[1])
+];
+for (const name of new Set(assets)) {
+  const stat = statSync(new URL(name, app));
+  if (!stat.isFile() || !stat.size) throw Error('Risorsa mobile mancante: ' + name);
+}

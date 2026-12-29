@@ -15,9 +15,17 @@ def mock(route):
     if path=='.netlify/functions/ritmo-api':
         if req.method=='POST':
             if req.post_data_json['action']=='pair-status':
+                if posts[-1]['action']=='restore':
+                    return route.fulfill(json={'pairing':dict(status='restored',at=int(time.time()*1000))})
                 return route.fulfill(json={'pairing':dict(status='scan',at=int(time.time()*1000),expiresAt=int(time.time()*1000)+25000,image='data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=')})
+            if req.post_data_json['action']=='directory':
+                return route.fulfill(json={'names':['Gruppo prova']})
+            if req.post_data_json['action']=='add' and req.headers.get('x-ritmo-view')=='app':
+                assert len(req.headers['x-ritmo-add'])==32
+                posts.append(req.post_data_json)
+                return route.fulfill(json={'ok':True})
             if req.post_data_json['action']=='catalog':
-                return route.fulfill(json={'catalog':[dict(name='Demo',count=2,revision='sample')]})
+                return route.fulfill(json={'catalog':[dict(name='Demo',count=2,revision='a'*64)]})
             posts.append(req.post_data_json)
         route.fulfill(json=dict(settings=dict(paused=True,dryRun=True),rows=[],lists=['Demo'],economy={'stop':not posts,'reason':'WHATSAPP_SCOLLEGATO','failures':3} if not posts else {}))
     elif path.startswith('app/') and '..' not in path:
@@ -54,23 +62,30 @@ with sync_playwright() as pw:
     p.click('#restore')
     expect(p.locator('#pairing-status')).to_contain_text('Richiesta')
     assert posts[-1]['action']=='restore' and not errors,errors
-    p.set_viewport_size(dict(width=375,height=800))
-    p.goto('https://ritmo.invalid/app/')
-    p.wait_for_selector('#agenda #compose:enabled')
-    assert not p.locator('.metrics').count()
-    assert p.evaluate('document.documentElement.scrollWidth <= innerWidth')
-    p.click('a[href="#attivita"]')
-    p.wait_for_selector('#history:visible')
-    p.click('.dock a[href="#destinatari"]')
-    p.click('#directory button')
-    expect(p.locator('#composer select')).to_have_value('Demo')
-    p.click('#close')
-    p.click('.dock a[href="#impostazioni"]')
-    p.wait_for_selector('#pair:visible')
+    expect(p.locator('#pairing-status')).to_contain_text('Ultima verifica riuscita',timeout=6500)
     p.click('#pair')
     p.wait_for_selector('#qr:visible',timeout=6500)
     assert posts[-1]['action']=='pair'
     assert 'Scansiona' in p.inner_text('#pairing-status')
+    p.set_viewport_size(dict(width=375,height=800))
+    p.goto('https://ritmo.invalid/app/')
+    p.wait_for_selector('#schedule:enabled')
+    assert not p.locator('.metrics').count()
+    assert p.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    p.click('#options')
+    expect(p.locator('#settings a[href="/"]')).to_have_text('Pannello di controllo')
+    p.click('#settings [data-close]')
+    p.click('#toggle')
+    p.wait_for_selector('text=Gruppo prova')
+    p.click('#list-0')
+    p.fill('#message','Prova locale')
+    p.click('#schedule')
+    p.wait_for_selector('#history:visible')
+    assert posts[-1]['simulation'] and posts[-1]['list']=='Demo'
+    assert posts[-1]['text']=='Prova locale'
+    p.click('#history')
+    p.click('#write')
+    p.wait_for_selector('#composer:visible')
     assert not errors,errors
     browser.close()
     print('OK Chromium')
