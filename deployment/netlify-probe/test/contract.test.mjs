@@ -15,7 +15,7 @@ test('timer, dispatch firmato, blocco e riarmo dal pannello con Fogli offline',a
     }};
   globalThis.rows=()=>[['24/12/2026 00:00','demo','ciao','','','abc']];
   globalThis.work=()=>{starts++;throw Error('WhatsApp scollegato')};
-  const mocks={'@netlify/blobs':'export const getStore=()=>globalThis.memory','qrcode':'export default {}',
+  const mocks={'@netlify/blobs':'export const getStore=()=>globalThis.memory;export const listStores=async()=>({stores:globalThis.stores})','qrcode':'export default {}',
     'pino':'export default ()=>({})','@whiskeysockets/baileys':'export const BufferJSON={}',
     '../lite-sheet.mjs':'export const sheetValues=async()=>globalThis.rows()',
     './lite-sheet.mjs':'export const sheetValues=async()=>globalThis.rows()',
@@ -24,6 +24,13 @@ test('timer, dispatch firmato, blocco e riarmo dal pannello con Fogli offline',a
     return Object.hasOwn(mocks,s)?{shortCircuit:true,url:'data:text/javascript,'+encodeURIComponent(mocks[s])}:next(s,c)
   }});
   t.after(()=>hooks.deregister());
+  const {sessionStore}=await import('../engine-state.mjs');
+  globalThis.stores=['ritmo-control'];
+  await assert.rejects(sessionStore(),/RITMO_SESSION_STORE/);
+  globalThis.stores.push('first-session','second-session');
+  await assert.rejects(sessionStore(),/RITMO_SESSION_STORE/);
+  globalThis.stores.pop();
+  assert.equal(await sessionStore(),globalThis.memory);
   const api=(await import('../panel-functions/ritmo-api.mjs')).default;
   const routes={};
   for(const name of ['control','bootstrap','clock','dispatch-background'])routes[name]=(await import('../engine-functions/'+name+'.mjs')).default;

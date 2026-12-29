@@ -2,7 +2,7 @@ import {refreshAlarm} from '../alarm.mjs';
 import {execute,diagnosis} from '../economy.mjs';
 import { verifyMachine } from '../machine-auth.mjs';
 import { attachmentStore } from '../attachments.mjs';
-import { controls, store, settings, notice, sessionKey } from '../engine-state.mjs';
+import { controls, store, settings, notice, sessionKey, sessionStore } from '../engine-state.mjs';
 import { runSheetTick } from '../run-sheet-tick.mjs';
 import { cloudWhatsApp } from '../cloud-whatsapp.mjs';
 import { withNetlifySession } from '../netlify-session.mjs';
@@ -19,9 +19,9 @@ export default async function(request) {
   if(action==='tick'&&!token)return;
   const cfg=await settings();
   if(!['tick','restore','pair'].includes(action)) return;
-  const blobs=store('your-google-project-session');
   const work=async(eligible)=>{
     const key=await sessionKey();
+    const blobs=await sessionStore();
     if(action==='tick') {
       const canContinue = async () => {
         const current = await settings();
