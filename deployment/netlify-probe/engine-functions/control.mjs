@@ -152,7 +152,11 @@ export default async function(request,context) {
         if(!claim.modified){
           const prior=await controls().get(key,{type:'json',consistency:'strong'});
           if(prior?.signature===signature){
-            const {rows}=await sheet.readMessages();
+            // A lost response is not evidence that the first append failed.
+            // If Sheets is unavailable, keep the original claim and return 409.
+            let rows=[];
+            try { ({rows}=await sheet.readMessages()); }
+            catch { console.warn('Ritmo: verifica del salvataggio non disponibile'); }
             const found=rows.filter(row=>row.id===id);
             if(found.length===1 && found[0].date===data.date && found[0].to===to &&
                found[0].text===(poll?.name??data.text) && !found[0].pollError &&
@@ -180,6 +184,6 @@ export default async function(request,context) {
       try{alarmOk=await Promise.race([task,new Promise(resolve=>{timer=setTimeout(()=>resolve(false),remaining)})]);}
       finally{clearTimeout(timer);}
     }
-    return Response.json({ok:true,alarmOk,id:savedId,reconciled},{headers});
+    return Response.json({ok:true,alarmOk,id:savedId,...(reconciled ? {reconciled:true} : {})},{headers});
   } catch (e) { if(e instanceof ListError)return Response.json({error:e.message,code:e.code},{status:409,headers});return Response.json({error:'Operazione non completata. Controlla lo stato prima di riprovare.'},{status:503,headers}); }
 }

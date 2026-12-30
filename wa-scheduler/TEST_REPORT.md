@@ -2,7 +2,21 @@
 
 ## Collaudo ripetibile senza pubblicare
 
-Linux, Node 22.16.0 e Chromium. Su questa revisione sono passati 107 test del worker e 66 test cloud, senza salti. La verifica Playwright è separata dai 173 test Node.
+Linux, Node 22.24.0 e Chromium. Su questa revisione sono passati 119 test del worker e 66 test cloud, senza salti. La verifica Playwright è separata dai 185 test Node.
+
+### Consolidamento pre-deploy del 30 dicembre
+
+- Un arresto dopo la registrazione di tutti i destinatari si chiude come INVIATO o SIMULATO anche oltre la scadenza, con WhatsApp offline. Verificati anche lista incompleta, modifica del testo e trasporto incerto.
+- Ripetendo una richiesta con lo stesso ID si conferma solo una riga univoca e coerente con la richiesta originale. Il test copre anche conflitto di contenuto, conferma tardiva della sveglia e recupero tramite controllo di sicurezza. La protezione non copre una nuova richiesta con ID diverso.
+- Nel lotto simulato di 20 messaggi le chiamate conteggiate dal worker coincidono con quelle osservate dal client simulato, 123 letture e 120 scritture, senza ripetizioni. Il tempo virtuale avanza di due minuti. Prestazioni reali e consumi Netlify restano da misurare.
+- Verificati npm run check, entrambe le suite, browser-local.py e check-target per Panel ed Engine in copie locali. npm audit non ha segnalato vulnerabilità nei due progetti. Nessuna prova con account, invii, trigger o pubblicazioni reali.
+
+### Pubblicazione e ripristino
+
+1. Prima di pubblicare annotare per entrambi i siti gli ID dei deploy attivi, la configurazione della sveglia e la modalità corrente. Mettere in pausa e attendere la fine del lotto attivo. Conservare foglio e registri, senza esportare credenziali.
+2. Seguire la guida cloud, prima Engine e poi Panel. Verificare che il controllo di sicurezza corrisponda alla configurazione effettiva di Apps Script. Evitare due motori sullo stesso foglio.
+3. In caso di regressione mantenere la pausa, ripristinare dai deploy Netlify le versioni annotate dei soli siti aggiornati, prima Panel e poi Engine. Verificare la compatibilità con i riferimenti ALLEGATO in G e con il registro corrente prima di riattivare. Non sostituire i registri con copie precedenti e non azzerare gli ID.
+4. Controllare stato sessione, timer, arretrati, IN INVIO e DA VERIFICARE. Se lo stato è ambiguo lasciare in pausa e confrontare con le chat. Riattivare solo dopo la verifica della coda e della modalità.
 
 | Prova | Cosa controlla |
 |---|---|

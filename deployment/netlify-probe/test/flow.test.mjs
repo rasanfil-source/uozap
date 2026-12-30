@@ -197,7 +197,13 @@ test('PWA → pannello → sveglia GAS → coda → Fogli → WhatsApp simulato 
   await settings(false);
   await assert.rejects(request({action:'add',list:'rimossa',revision:'x'}),/revision/);
   assert.deepEqual(await send('07:46','prova'),{alarmOk:true});
-  const conflict=await panel(lastPost);
+  const confirmed=await panel(lastPost.clone());
+  assert.equal(confirmed.status,200);
+  assert.equal((await confirmed.json()).reconciled,true);
+  assert.equal(rows.length,1);
+  const changed=await lastPost.clone().json();
+  changed.text='testo differente';
+  const conflict=await panel(new Request(lastPost,{body:JSON.stringify(changed)}));
   assert.equal(conflict.status,409);
   assert.equal((await conflict.json()).code,'DUPLICATE_REQUEST');
   assert.equal(rows.length,1);
@@ -364,7 +370,11 @@ test('PWA → pannello → sveglia GAS → coda → Fogli → WhatsApp simulato 
   assert.deepEqual(await send('13:50','sveglia lenta'),{alarmOk:false});
   assert.equal(rows.length,length+1);
   assert.ok((await lastPost.clone().json()).text);
-  assert.equal((await panel(lastPost)).status,409);
+  const repeated=await panel(lastPost);
+  assert.equal(repeated.status,200);
+  const receipt=await repeated.json();
+  assert.equal(receipt.reconciled,true);
+  assert.equal(receipt.alarmOk,false);
   assert.equal(rows.length,length+1);
   fail.release();
   assert.equal(jobs.length,0);
@@ -400,6 +410,10 @@ test('lotto di 20 messaggi, limiti distinti anche senza pause del trasporto',asy
   assert.ok(rows.every(row=>row[3]==='INVIATO'));
   assert.ok(calls.read.length<=123 && calls.read.length>48);
   assert.equal(calls.write.length,120);
+  assert.equal(sheet.metrics.reads,calls.read.length);
+  assert.equal(sheet.metrics.writes,calls.write.length);
+  assert.equal(sheet.metrics.errors,0);
+  assert.equal(sheet.metrics.retries,0);
   for(const times of Object.values(calls))
     for(let i=48;i<times.length;i++)assert.ok(times[i]-times[i-48]>=60000);
 });

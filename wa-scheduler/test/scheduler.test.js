@@ -703,3 +703,26 @@ test('timeout ricerca locale recuperato senza intervento',async()=>{
   await sched.tick();
   assert.equal(wa.sent.length,1);
 });
+
+for (const mode of ['completo','parziale','simulato','modificato','incerto']) {
+  test('riavvio oltre scadenza con registro ' + mode, async () => {
+    const dryRun = mode === 'simulato';
+    const to = mode === 'parziale' ? 'Catechisti; +393331110002' : 'Catechisti';
+    const {sched,sheet,wa,state,clock,cfg,dir}=setup([{...manual,to}],{dryRun});
+    const save=state.set.bind(state);
+    state.set=(id,p)=>{
+      if (!p.sent?.Catechisti) return save(id,p);
+      if (mode !== 'incerto') save(id,p);
+      throw Error('arresto dopo il trasporto');
+    };
+    await assert.rejects(sched.tick(),/arresto dopo il trasporto/);
+    if (mode === 'modificato') sheet.rows[0].text='testo diverso';
+    clock.t+=4*3600_000;
+    wa.ready=false;
+    const restart=new Scheduler({sheet,wa,cfg,state:new State(path.join(dir,'state.json'),silent),log:silent,now:()=>clock.t});
+    await restart.tick();
+    await restart.tick();
+    assert.equal(sheet.rows[0].status, {completo:'INVIATO',parziale:'SCADUTO',simulato:'SIMULATO',modificato:'BLOCCATO',incerto:'DA VERIFICARE'}[mode]);
+    assert.equal(wa.sent.length,1);
+  });
+}

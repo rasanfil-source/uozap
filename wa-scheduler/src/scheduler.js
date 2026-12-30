@@ -190,6 +190,15 @@ export class Scheduler {
         await this.#finish(r, 'BLOCCATO', 'Prenotazione modificata. Verifica la riga e il registro.');
         return false;
       }
+      // The last transport may already be durably recorded. Finalize before
+      // checking lateness, without opening WhatsApp or loading an attachment.
+      const recipients = splitRecipients(r.to);
+      if (recipients.length && recipients.every(rec => Object.hasOwn(st.sent || {}, rec) && st.sent[rec])) {
+        const status = dryRun ? 'SIMULATO' : 'INVIATO';
+        const label = dryRun ? 'Prova, nessun invio reale' : 'Invio già registrato';
+        await this.#finish(r, status, label + ' per: ' + recipients.join('; '));
+        return false;
+      }
       const note = 'Prenotazione interrotta prima dell’invio. Ripresa dei soli mancanti.';
       if (!await this.#rowWrite(() => this.sheet.update(r.id, { status: 'DA INVIARE', note }, r))) return false;
       r.status = 'DA INVIARE'; r.note = note;

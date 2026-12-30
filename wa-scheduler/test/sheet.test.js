@@ -140,3 +140,16 @@ test('simulazione personale indipendente dalla Rubrica e prefisso locale valido'
     assert.equal(row.status,'SIMULATO');
   }
 });
+
+test('il riferimento al file sopravvive alla scrittura e alla lettura della riga', async () => {
+  const sheet=fixture(), rows=[];
+  sheet.api={spreadsheets:{values:{
+    append:async req=>rows.push(req.requestBody.values[0]),
+    get:async()=>({data:{values:rows}})
+  }}};
+  for (const id of ['file-123','testo']) {
+    await sheet.appendMessage({date:'30/12/2026 15:00',to:'Gruppo',text:'programma',id});
+  }
+  const saved=await sheet.readMessages();
+  assert.deepEqual(saved.rows.map(r=>r.action),['ALLEGATO:file-123','']);
+});
