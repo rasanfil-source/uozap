@@ -1,3 +1,4 @@
+import { webVersion } from './web-version.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { norm, sleep } from './util.js';
@@ -72,7 +73,10 @@ export class WhatsApp {
     this.runtime ||= this.dependencies.runtime || await loadRuntime();
     const { useMultiFileAuthState, makeWASocket, Browsers, logger } = this.runtime;
     const { state, saveCreds } = await useMultiFileAuthState(this.authDir);
+    const version = await webVersion(this.runtime);
+    if (this.closed) return;
     const sock = makeWASocket({
+      version,
       auth: state,
       logger,
       browser: Browsers.ubuntu('Chrome'),

@@ -310,3 +310,39 @@ test('lo stato di attesa resta elaborabile', () => {
     true,
   );
 });
+
+test('QR e verifica usano la revisione Web corrente, senza richieste ripetute', async () => {
+  const { options } = fixture('open');
+  let calls = 0;
+  const versions = [];
+  const original = options.runtime.makeWASocket;
+  options.runtime.fetchLatestWaWebVersion = async ({ signal }) => {
+    calls++;
+    assert.ok(signal instanceof AbortSignal);
+    return { version: [2, 3000, 1060999999], isLatest: true };
+  };
+  options.runtime.makeWASocket = cfg => {
+    versions.push(cfg.version);
+    return original(cfg);
+  };
+  await pairDevice(options);
+  await assert.rejects(checkPairing({ ...options, onQr: undefined }), /Unexpected WhatsApp pairing/);
+  assert.equal(calls, 1);
+  assert.deepEqual(versions, [[2, 3000, 1060999999], [2, 3000, 1060999999]]);
+});
+test('revisione Web non disponibile, obsoleta o non valida: fallback senza bloccare il QR', async () => {
+  const { webVersion } = await import('../../../wa-scheduler/src/web-version.js');
+  const results = [
+    null, { version: [2, 3000, 1043857760], isLatest: false },
+    { version: [2, 3000, 1043857760], isLatest: true },
+    { version: [2, 3000, Infinity], isLatest: true },
+    { version: [2, 3000, 1060999999], isLatest: true }
+  ];
+  const runtime = { async fetchLatestWaWebVersion() {
+    const value = results.shift();
+    if (!value) throw new Error('offline');
+    return value;
+  }};
+  for (let i=0; i<4; i++) assert.deepEqual(await webVersion(runtime), [2, 3000, 1060740457]);
+  assert.deepEqual(await webVersion(runtime), [2, 3000, 1060999999]);
+});

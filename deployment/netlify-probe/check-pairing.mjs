@@ -1,3 +1,4 @@
+import { webVersion } from '../../wa-scheduler/src/web-version.js';
 import { restoreBaileysAuth } from './baileys-auth.mjs';
 
 export function pairingHealth(status) {
@@ -28,11 +29,13 @@ export async function checkPairing({ runtime, store, logger, onQr, timeoutMs = 9
   const hasIdentity = () => Boolean(auth.state.creds.me?.id || auth.state.creds.registered);
   const wasRegistered = hasIdentity();
   if (!onQr && !wasRegistered) throw new Error('No paired WhatsApp identity');
+  const version = await webVersion(runtime);
   let socket;
   let timer, finished = false;
   try {
     return await new Promise((resolve, reject) => {
       socket = makeWASocket({
+        version,
         auth: auth.state,
         logger,
         syncFullHistory: false,

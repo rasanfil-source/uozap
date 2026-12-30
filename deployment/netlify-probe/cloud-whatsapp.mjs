@@ -1,3 +1,4 @@
+import { webVersion } from '../../wa-scheduler/src/web-version.js';
 import pino from 'pino';
 import * as runtime from '@whiskeysockets/baileys';
 import { norm } from '../../wa-scheduler/src/util.js';
@@ -10,7 +11,8 @@ export function cloudWhatsApp(store, cache, publishGroups) {
   async function connect() {
     auth = await restoreBaileysAuth({ store, ...runtime });
     if (!auth.state.creds.me?.id) throw new Error('Abbinamento mancante');
-    socket = runtime.makeWASocket({ auth: auth.state, logger: pino({ level: 'silent' }),
+    const version = await webVersion(runtime);
+    socket = runtime.makeWASocket({ version, auth: auth.state, logger: pino({ level: 'silent' }),
       markOnlineOnConnect: false, syncFullHistory: false, shouldSyncHistoryMessage: () => false,
       connectTimeoutMs: 15000, defaultQueryTimeoutMs: 15000 });
     await new Promise((resolve, reject) => {
