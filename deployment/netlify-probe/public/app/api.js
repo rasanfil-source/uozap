@@ -38,7 +38,7 @@ export async function request(payload) {
     // Il QR di abbinamento appartiene solo al pannello amministrativo.
     const {settings,clock,health,rows,sheetId} = data;
     if(data.sheetError)throw new Error('sheet');
-    return {settings,clock,health,rows,sheetId,economy:data.economy,
+    return {settings,clock,health,rows,sheetId,alarm:data.alarm,economy:data.economy,
       hasLists:Number.isInteger(data.listSheet)||Boolean(data.lists?.length)};
   } finally { clearTimeout(timeout); }
 }

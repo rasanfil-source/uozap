@@ -2,6 +2,10 @@
   command = "node mobile-entry.mjs"
   publish = "public"
   functions = "panel-functions"
+[[redirects]]
+  from = "/pairing.html"
+  to = "/"
+  status = 302
 [functions]
   node_bundler = "esbuild"
 [[headers]]

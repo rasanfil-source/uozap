@@ -122,3 +122,18 @@ test('scrittura esito non confermata: isola il problema sulla riga, senza interr
   assert.equal(summary(r.state()).waiting[0].row,2);
   assert.equal(r.jobs.length,1);
 });
+
+test('una pausa tra prenotazione e avvio non riarma righe isolate',async t=>{
+  const r=rig(t);
+  for(const d of [5,15,30,1]){await r.tick();await r.run(()=>{});r.advance(d)}
+  await r.tick();
+  assert.deepEqual(summary(r.state()).isolated,[2]);
+  r.values.push([r.values[0][0],'altro','test','','','seconda']);
+  await r.tick();
+  r.cfg.paused=true;
+  await r.run(()=>assert.fail('avvio durante la pausa'));
+  r.cfg.paused=false;
+  await r.tick();
+  assert.deepEqual(r.state().batch.map(x=>x.row),[3]);
+  assert.deepEqual(summary(r.state()).isolated,[2]);
+});

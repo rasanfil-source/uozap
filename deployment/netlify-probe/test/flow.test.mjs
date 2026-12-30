@@ -166,6 +166,10 @@ test('PWA → pannello → sveglia GAS → coda → Fogli → WhatsApp simulato 
     await alarm.svegliaRitmo();
     await run();
   };
+  for(const partial of [{paused:false},{dryRun:false},{paused:null,dryRun:false}]){
+    await store('ritmo-control').setJSON('settings',partial);
+    assert.deepEqual((await request()).settings,{paused:true,dryRun:true});
+  }
   await settings(false);
   await assert.rejects(request({action:'add',list:'rimossa',revision:'x'}),/revision/);
   assert.deepEqual(await send('07:46','prova'),{alarmOk:true});

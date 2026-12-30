@@ -55,3 +55,33 @@ test('append reale con risposta persa non viene ritentata automaticamente',async
   for(let i=0;i<2;i++)assert.equal((await f.request('/api/messages',{method:'POST',body:JSON.stringify(payload)})).status,400);
   assert.equal(appends,1);assert.ok(new State(path.join(settings.dataDir,'dashboard-requests.json')).get(payload.id));
 });
+
+test('una modifica non confermata da Fogli non produce una conferma locale',async t=>{
+  const row={id:'a',to:'prova',text:'demo',status:'ERRORE'};
+  let attempts=0;
+  const sheet={readMessages:async()=>({rows:[row]}),async update(id,patch,expected){
+    attempts++;assert.equal(expected.status,'ERRORE');return false;
+  }};
+  const f=await fixture(t,{demo:false,token:'a'.repeat(48),sheet});
+  const retry=()=>f.request('/api/messages/a/retry',{method:'POST',body:'{}'});
+  const result=await retry();
+  assert.equal(result.status,400);
+  assert.match((await result.json()).error,/aggiorna/i);
+  row.status='SIMULATO';
+  assert.equal((await retry()).status,400);
+  assert.equal(attempts,1);
+});
+
+test('dashboard e worker in modalità diverse bloccano le modifiche locali',async t=>{
+  const settings=cfg();
+  settings.dryRun=false;
+  fs.writeFileSync(path.join(settings.dataDir,'runtime.json'),JSON.stringify({updatedAt:Date.now(),dryRun:true,ready:true}));
+  let writes=0;
+  const sheet={readMessages:async()=>({rows:[]}),appendMessage:async()=>{writes++}};
+  const f=await fixture(t,{demo:false,token:'a'.repeat(48),cfg:settings,sheet});
+  const payload={id:crypto.randomUUID(),date:formatLocal(Date.now()+3600000,settings.timezone),to:'Prova',text:'Fittizio'};
+  const r=await f.request('/api/messages',{method:'POST',body:JSON.stringify(payload)});
+  assert.equal(r.status,400);
+  assert.match((await r.json()).error,/Modalità diverse/);
+  assert.equal(writes,0);
+});

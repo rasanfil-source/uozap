@@ -54,7 +54,7 @@ export class Scheduler {
       // A suspended cloud batch belongs to the journal of its original mode.
       const claimMode = /^in corso · (live|prova) · /.exec(r.note)?.[1];
       if (statusOf(r) === 'IN INVIO' && claimMode && claimMode !== (this.cfg.dryRun ? 'prova' : 'live')) continue;
-      await this.#recover(r);
+      if (await this.#recover(r) === false) continue;
       usable.push(r);
     }
 
@@ -110,6 +110,8 @@ export class Scheduler {
 
   async #recover(r) {
     let st = await this.state.get(r.id);
+    // A previous technical stop must never undo a cancellation or a terminal state.
+    if (st?.resumePending && !['IN INVIO','DA VERIFICARE','DA INVIARE',''].includes(statusOf(r))) return false;
     if (st?.inflight && st.finalStatus !== 'DA VERIFICARE') {
       st = { ...st, finalStatus: 'DA VERIFICARE', decisionCode: st.decisionCode || crypto.randomBytes(4).toString('hex') };
       await this.state.set(r.id, st);
@@ -137,9 +139,10 @@ export class Scheduler {
       }
     }
     if (st?.resumePending) {
-      if (!(await this.sheet.update(r.id, { status: 'DA INVIARE', note: 'Decisione registrata. Riprendo solo i destinatari mancanti.', action: '' }))) return;
+      const note = 'Ripresa in corso per i soli destinatari mancanti.';
+      if (!(await this.sheet.update(r.id, { status: 'DA INVIARE', note, action: '' }, r))) return false;
       await this.state.set(r.id, { resumePending: false });
-      r.status = 'DA INVIARE'; r.action = ''; return;
+      r.status = 'DA INVIARE'; r.action = ''; r.note = note; return;
     }
     if (statusOf(r) !== 'IN INVIO') return;
     if (st?.finalStatus) {
@@ -177,7 +180,9 @@ export class Scheduler {
     }
     const dueSince = prev.resumeAt || r.when;
     if (this.now() - dueSince > this.cfg.maxLateMs) {
-      await this.#finish(r, 'SCADUTO', `Doveva partire il ${formatLocal(r.when, tz)}: ritardo oltre il limite, nessun nuovo invio. Crea una nuova riga solo per i mancanti.`);
+      const delivered = Object.keys(prev.sent || {});
+      const history = delivered.length ? ' Già inviato a: ' + delivered.join('; ') + '.' : '';
+      await this.#finish(r, 'SCADUTO', `Doveva partire il ${formatLocal(r.when, tz)}: ritardo oltre il limite, nessun nuovo invio.${history} Crea una nuova riga solo per i mancanti.`);
       return;
     }
     if (expiredOnly || this.stopping) return;
@@ -215,7 +220,7 @@ export class Scheduler {
       if (sent[rec]) continue;
       if (this.stopping && this.cfg.continueAfterTimeBudget && !uncertain && !Object.keys(failed).length) {
         this.cfg.eligible?.defer?.(r);
-        await this.state.set(r.id, { resumePending: true, resumeAt: this.now() });
+        await this.state.set(r.id, { resumePending: true });
         return;
       }
       if (uncertain || this.stopping) { failed[rec] = 'non tentato'; continue; }
@@ -236,7 +241,7 @@ export class Scheduler {
       if (this.stopping) {
         if (this.cfg.continueAfterTimeBudget && !Object.keys(failed).length) {
           this.cfg.eligible?.defer?.(r);
-          await this.state.set(r.id, { resumePending: true, resumeAt: this.now() });
+          await this.state.set(r.id, { resumePending: true });
           return;
         }
         failed[rec] = 'programma in arresto';
@@ -257,7 +262,7 @@ export class Scheduler {
             this.stopping = true;
             this.cfg.eligible?.defer?.(r);
             await this.state.set(r.id, { inflight:null, inflightJid:null, decisionCode:null,
-              resumePending:true, resumeAt:this.now() });
+              resumePending:true });
           }
         }
         if (!allowed) return;
@@ -294,7 +299,7 @@ export class Scheduler {
     if (retrySafe && this.cfg.eligible) {
       // Only a confirmed non-delivery can enter the automatic retry queue.
       // Keep the journal of delivered recipients and the original deadline.
-      await this.sheet.update(r.id, { status: 'DA INVIARE', note: 'Invio non riuscito · verifica i tentativi nel pannello Ritmo' });
+      await this.#finish(r, 'DA INVIARE', 'Invio non riuscito · verifica i tentativi nel pannello Ritmo');
       return;
     }
     const missing = r.recipients.filter(x => !sent[x]);
@@ -307,7 +312,7 @@ export class Scheduler {
 
   async #claimValid(r, token) {
     const current = await this.sheet.get(r.id);
-    if (!current || statusOf(current) !== 'IN INVIO' || current.note !== token) return false;
+    if (!current || current.pollError || statusOf(current) !== 'IN INVIO' || current.note !== token) return false;
     return current.text === undefined || fingerprint(current, this.cfg.timezone) === fingerprint(r, this.cfg.timezone);
   }
   async #finish(r, status, note) {
@@ -324,6 +329,7 @@ export class Scheduler {
     this.log.warn('Stato non confermato sul foglio. Esito conservato nel registro.');
   }
   async #resolve(label) {
+    if (norm(label) === 'me stesso' && this.wa.selfJid) return this.wa.selfJid();
     if (this.rubrica.get(norm(label)) === null) throw new Error('Nome ambiguo in Rubrica. Distingui le voci prima di riprovare.');
     const value = this.rubrica.get(norm(label)) ?? label;
     if (/@(g\.us|s\.whatsapp\.net|lid)$/.test(value)) return value;

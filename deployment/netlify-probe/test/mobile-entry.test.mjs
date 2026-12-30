@@ -30,3 +30,28 @@ test('la build conserva la PWA Scrivi/Messaggi e rileva le risorse mancanti',()=
     assert.notEqual(build(),0);
   }finally{rmSync(dir,{recursive:true,force:true})}
 });
+
+import {serviceStatus} from '../public/app/model.js';
+import {safetyMinutes} from '../timing.mjs';
+import * as mobile from '../public/app/scheduler-utils.js';
+import * as worker from '../../../wa-scheduler/src/util.js';
+
+test('la sveglia in attesa non genera il falso allarme del vecchio timer al minuto',()=>{
+  const now=Date.now();
+  const data={settings:{paused:false,dryRun:false},alarm:{configured:true,safetyMinutes},
+    clock:{at:now-20*60000},economy:{}};
+  assert.equal(serviceStatus(data,[],now).kind,'ready');
+  assert.equal(serviceStatus(data,[],now+60*60000).kind,'error');
+  data.alarm.configured=false;
+  assert.equal(serviceStatus(data,[],now).kind,'error');
+});
+
+test('la PWA e il motore validano gli stessi numeri e gli stessi orari',()=>{
+  const source=readFileSync(new URL('../../../wa-scheduler/src/util.js',import.meta.url),'utf8').replaceAll('\r','');
+  const copy=readFileSync(new URL('../public/app/scheduler-utils.js',import.meta.url),'utf8').replaceAll('\r','');
+  assert.ok(source.includes(copy));
+  for(const raw of ['+000000000','00393331234567','06 12345678','+39 333-1234567','+1'])
+    assert.equal(worker.normalizePhone(raw),mobile.normalizePhone(raw));
+  for(const raw of ['28/03/2027 02:30','31/10/2027 02:30','2027-01-15 17:45',46450.1,1e15])
+    assert.equal(worker.parseSheetDate(raw,'Europe/Rome'),mobile.parseSheetDate(raw,'Europe/Rome'));
+});

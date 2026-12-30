@@ -22,18 +22,17 @@ export function splitRecipients(cell) {
 
 // ---------------------------------------------------------------- date
 
+// The timezone formatter is reusable across all rows, including DST changes.
+let offsetFormatter, offsetZone;
 function tzOffsetMs(epochMs, timeZone) {
-  const dtf = new Intl.DateTimeFormat('en-US', {
-    timeZone,
-    hourCycle: 'h23',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  });
-  const p = Object.fromEntries(dtf.formatToParts(new Date(epochMs)).map((x) => [x.type, x.value]));
+  if (!offsetFormatter || offsetZone !== timeZone) {
+    offsetFormatter = new Intl.DateTimeFormat('en-US', {
+      timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', second: '2-digit',
+    });
+    offsetZone = timeZone;
+  }
+  const p = Object.fromEntries(offsetFormatter.formatToParts(new Date(epochMs)).map((x) => [x.type, x.value]));
   const asUTC = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second);
   return asUTC - Math.floor(epochMs / 1000) * 1000;
 }
@@ -134,7 +133,7 @@ export function normalizePhone(raw, defaultCountryCode = '39') {
   } else {
     digits = defaultCountryCode + digits;
   }
-  return digits.length >= 8 && digits.length <= 15 ? digits : null;
+  return /^[1-9]\d{7,14}$/.test(digits) ? digits : null;
 }
 
 // ------------------------------------------------------------------ log

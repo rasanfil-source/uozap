@@ -121,7 +121,8 @@ export async function execute(db,token,cfg,run){
   const {state:s,save}=await snapshot(db);
   const at=Date.now();
   if(s.token!==token||s.phase!=='queued'||at>=s.next)return;
-  if(cfg.paused||s.dryRun!==cfg.dryRun)return save({});
+  // Discard the queued token, not the retry history of unrelated messages.
+  if(cfg.paused||s.dryRun!==cfg.dryRun)return save({retries:s.retries||{}});
   if(!await save({...s,phase:'running',at,next:at+21*minute}))return;
   const ids=new Set(s.batch?.map(x=>x.identity));
   const eligible=r=>!s.batch||ids.has(digest(r.id||r.row));

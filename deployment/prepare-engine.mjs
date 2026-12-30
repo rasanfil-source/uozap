@@ -6,18 +6,26 @@ let engine;
 try { engine = JSON.parse(await readFile(file,'utf8')); } catch(e) { if(e.code!=='ENOENT') throw e; }
 const account = await api.getAccount({account_id:accountId});
 if(account.type_name!=='Free' || account.auto_topup_enabled) throw new Error('Piano gratuito non confermato');
+// The legacy setup can only import readable values. Fail before any creation or write.
+const required=['GOOGLE_SERVICE_ACCOUNT_JSON','SHEET_ID','RITMO_SESSION_KEY'];
+const values=await envValues(panelId);
+for(const key of required)if(!values[key])throw Error('Valore assente o non leggibile. Configurare il motore senza copiare segreti dal pannello. Variabile '+key);
+const panelKeys=await api.getEnvVars({account_id:accountId,site_id:panelId,context_name:'production'});
+if(panelKeys.some(entry=>entry.key==='RITMO_MACHINE_KEY'))throw Error('Pannello già configurato. Preparazione interrotta per preservare le chiavi.');
 if(!engine) {
-  const site=await api.createSiteInTeam({account_slug:'your-netlify-team',body:{name:'your-engine',sso_login:false}});
+  const {RITMO_TEAM_SLUG:account_slug,RITMO_ENGINE_NAME:name}=process.env;
+  if(!account_slug || !name)throw Error('Imposta RITMO_TEAM_SLUG e RITMO_ENGINE_NAME per il primo avvio.');
+  const site=await api.createSiteInTeam({account_slug,body:{name,sso_login:false}});
   engine={id:site.id,url:site.ssl_url || `https://${site.name}.netlify.app`};
   await writeFile(file,JSON.stringify(engine,null,2)+'\n');
 }
-const values=await envValues(panelId);
-const existing=await envValues(engine.id);
-for(const key of ['GOOGLE_SERVICE_ACCOUNT_JSON','SHEET_ID','RITMO_SESSION_KEY']) {
-  if(!values[key]) throw new Error('Configurazione mancante: '+key);
+if(!engine.id || engine.id===panelId)throw Error('Motore non valido');
+const keys=await api.getEnvVars({account_id:accountId,site_id:engine.id,context_name:'production'});
+if(keys.some(entry=>entry.key==='RITMO_MACHINE_KEY'))throw Error('Motore già configurato. Preparazione interrotta per preservare le chiavi.');
+for(const key of required) {
   await setEnv(engine.id,key,values[key]);
 }
-const machineKey=existing.RITMO_MACHINE_KEY || randomBytes(32).toString('hex');
+const machineKey=randomBytes(32).toString('hex');
 await setEnv(engine.id,'RITMO_MACHINE_KEY',machineKey);
 await setEnv(panelId,'RITMO_MACHINE_KEY',machineKey);
 await setEnv(panelId,'RITMO_ENGINE_URL',engine.url,false);

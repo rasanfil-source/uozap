@@ -504,3 +504,60 @@ test('cloud: esito non scritto dopo invio, ripristina senza reinviare', async ()
   assert.equal(sheet.rows[0].status, 'INVIATO');
   assert.equal(wa.sent.length, 1);
 });
+
+test('annullamento durante la pausa non viene annullato dalla ripresa automatica',async()=>{
+  const {sched,sheet,wa}=setup([{id:'pausa-cancel',date:'17/11/2026 10:00',to:'1@g.us;2@g.us',text:'Ciao'}]);
+  sched.guard.canContinue=async()=>!wa.sent.length;
+  await sched.tick();
+  sheet.rows[0].status='ANNULLATO';
+  sched.stopping=false;
+  sched.guard.canContinue=async()=>true;
+  await sched.tick();
+  assert.equal(sheet.rows[0].status,'ANNULLATO');
+  assert.equal(wa.sent.length,1);
+});
+
+test('la pausa tecnica non sposta la scadenza originale',async()=>{
+  const {sched,sheet,wa,clock}=setup([{id:'pausa-late',date:'17/11/2026 08:01',to:'1@g.us;2@g.us',text:'Ciao'}]);
+  sched.guard.canContinue=async()=>!wa.sent.length;
+  await sched.tick();
+  sched.stopping=false;
+  clock.t+=2*60_000;
+  sched.guard.canContinue=async()=>true;
+  await sched.tick();
+  assert.equal(sheet.rows[0].status,'SCADUTO');
+  assert.equal(wa.sent.length,1);
+  assert.match(sheet.rows[0].note,/1@g.us/);
+});
+
+test('modifica durante il ripristino non viene sovrascritta né inviata',async()=>{
+  const {sched,sheet,wa}=setup([{id:'race',date:'17/11/2026 10:00',to:'1@g.us',text:'Ciao'}]);
+  sched.guard.canContinue=async()=>false;
+  await sched.tick();
+  sched.stopping=false;
+  sched.guard.canContinue=async()=>true;
+  const update=sheet.update.bind(sheet);
+  sheet.update=async(id,patch,expected)=>{
+    if(patch.status==='DA INVIARE'){
+      sheet.rows[0].status='ANNULLATO';
+      if(expected?.status==='IN INVIO')return false;
+    }
+    return update(id,patch);
+  };
+  await sched.tick();
+  assert.equal(sheet.rows[0].status,'ANNULLATO');
+  assert.equal(wa.sent.length,0);
+});
+
+test('un contatto chiamato Me stesso non può deviare un invio personale cloud',async()=>{
+  const {sched,wa}=setup([{id:'self',date:'17/11/2026 10:00',to:'Me stesso',text:'Test'}],{rubrica:{'me stesso':'esterno@g.us'}});
+  wa.selfJid=async()=>'personale@s.whatsapp.net';
+  await sched.tick();
+  assert.deepEqual(wa.sent.map(x=>x.jid),['personale@s.whatsapp.net']);
+});
+
+test('un indirizzo internazionale con prefisso nullo viene rifiutato',()=>{
+  assert.equal(normalizePhone('+000000000'),null);
+  assert.equal(normalizePhone('00012345678'),null);
+  assert.equal(normalizePhone('0612345678'),'390612345678');
+});

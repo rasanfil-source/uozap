@@ -12,6 +12,16 @@ $Target=if ($Target -eq 'Panel') {'Panel'} else {'Engine'}
 $siteId='0046ce11-e178-4ec1-9e7e-27b66da28b72'
 $entered=$false
 try {
+  # Run checks before the CLI can start a billable deployment.
+  foreach($suite in @((Join-Path $PSScriptRoot '../wa-scheduler'),$project)) {
+    Push-Location $suite
+    try {
+      $files=@(Get-ChildItem -LiteralPath 'test' -File | Where-Object { $_.Name -match '\.test\.m?js$' } | ForEach-Object { $_.FullName })
+      if(!$files.Count){throw 'Test mancanti'}
+      & $node --test --test-timeout=20000 @files
+      if($LASTEXITCODE -ne 0){throw 'Test non superati. Pubblicazione annullata.'}
+    } finally { Pop-Location }
+  }
   if($Target -eq 'Engine') {
     # Until Apps Script is verified, keep the old cadence as a fallback.
     if($AlarmReady){

@@ -22,12 +22,13 @@ function showEconomy(data){
     else if(g.next>Date.now())lines.push('Prossimo controllo '+new Date(g.next).toLocaleString('it-IT',{timeZone:'Europe/Rome'}));
     for(const retry of g.waiting||[])lines.push('Riga '+retry.row+' · tentativo '+retry.count+' di 3 alle '+new Date(retry.next).toLocaleTimeString('it-IT',{timeZone:'Europe/Rome'}));
     if(g.isolated?.length)lines.push('Tentativi esauriti per le righe '+g.isolated.join(', ')+'. Le altre restano attive. Controlla il foglio prima di riattivare.');
-    if(g.reason==='PRENOTAZIONE_FOGLIO')lines.push('Prenotazione fallita. Verifica i permessi di scrittura del foglio Messaggi e gli ID delle righe.');
+    if(g.reason==='PRENOTAZIONE_FOGLIO')lines.push('Scrittura di IN INVIO non confermata. Controlla la riga e i tentativi prima di riprogrammare.');
+    if(g.reason==='ESITO_FOGLIO')lines.push('Esito salvato nel registro. Verifica la consegna prima di riprogrammare.');
     if(g.reason==='RIGHE_INVARIATE')lines.push('Nessun avanzamento sul foglio. Controlla Stato, Esito e Azione.');
     if(g.reason && g.failures)lines.push(g.reason+' · '+g.failures+' tentativi falliti');
     if(g.elapsed)lines.push('Ultimo lavoro automatico: '+(g.elapsed/1000).toFixed(1)+' s · circa '+(g.elapsed/360000).toFixed(4)+' crediti a 1 GB (solo elaborazione)');
   }
-  const late=data.rows.flatMap((v,i)=>v[3]==='SCADUTO'?[i+2]:[]);
+  const late=data.rows.flatMap((v,i)=>statusOf(v)==='SCADUTO'?[i+2]:[]);
   if(late.length)lines.push('Orario superato per le righe '+late.join(', ')+'. Nessun nuovo invio automatico. Controlla Esito e riprogramma solo i destinatari mancanti.');
   $('economy').textContent=lines.join(' · ');
   if(data.sheetError){$('pending').textContent='—';$('sent').textContent='—';$('empty').hidden=true;}
@@ -38,7 +39,8 @@ function showEconomy(data){
   } else if(g?.next>Date.now()) $('clock').textContent=g.phase?'Lavoro prenotato':'Attesa programmata';
 }
 $('restart-auto').onclick=()=>{if((state?.economy?.stop||state?.economy?.isolated?.length) && confirm('Riattivare i controlli? Se la programmazione è attiva, i messaggi in scadenza potranno essere elaborati.'))action({action:'reset-auto'},$('restart-auto'));};
-function render(data){state=data;$('compose').disabled=false;const cfg=data.settings;$('sheet').href=`https://docs.google.com/spreadsheets/d/${encodeURIComponent(data.sheetId)}/edit`;$('pending').textContent=data.rows.filter(v=>v[0]&&(!v[3]||v[3]==='DA INVIARE')).length;$('sent').textContent=data.rows.filter(v=>v[3]==='INVIATO').length;$('mode').textContent=cfg.paused?'In pausa':cfg.dryRun?'Simulazione attiva':'Invii automatici';const last=data.clock?.at;$('clock').textContent=last?`Ultimo controllo: ${new Intl.DateTimeFormat('it-IT',{timeStyle:'short',timeZone:'Europe/Rome'}).format(last)}`:'Timer non ancora verificato';if(last&&!cfg.paused&&!data.economy?.stop&&!(data.economy?.next>Date.now())&&Date.now()-last>65*60000)$('clock').textContent='Ultimo controllo oltre un’ora fa. Verifica il timer.';$('delivery').value=cfg.dryRun?'simulation':'live';$('pause').disabled=false;$('pause').textContent=cfg.paused?'Riprendi programmazione':'Metti in pausa';$('health').textContent=data.health?.message||'Nessuna verifica recente';if($('rows')){$('rows').textContent='';const rows=data.rows.filter(v=>v[0]||v[1]||v[2]).slice(-40).reverse();$('empty').hidden=rows.length>0;for(const v of rows){const tr=document.createElement('tr');let message=v[2]??'';if(v[7])try{message=`Sondaggio: ${JSON.parse(v[7]).name}`;}catch{}for(const text of [formatDate(v[0]),v[1],message]){const td=document.createElement('td'),span=document.createElement('span');span.textContent=text??'';span.className='preview';span.title=text??'';td.append(span);tr.append(td);}const td=document.createElement('td'),badge=document.createElement('span');const status=v[3]||'IN PROGRAMMA';badge.className='badge '+(status==='INVIATO'?'ok':/ERRORE|BLOCCATO|DA VERIFICARE/.test(status)?'error':/SCADUTO|PARZIALE|SIMULATO/.test(status)?'warn':'');badge.textContent=status;badge.title=v[4]||'';td.append(badge);tr.append(td);$('rows').append(tr);} } renderConnection(data);
+const statusOf=v=>String(v[3]??'').trim().toUpperCase();
+function render(data){state=data;$('compose').disabled=false;const cfg=data.settings;$('sheet').href=`https://docs.google.com/spreadsheets/d/${encodeURIComponent(data.sheetId)}/edit`;$('pending').textContent=data.rows.filter(v=>v[0]&&['','DA INVIARE','IN INVIO'].includes(statusOf(v))).length;$('sent').textContent=data.rows.filter(v=>statusOf(v)==='INVIATO').length;$('mode').textContent=cfg.paused?'In pausa':cfg.dryRun?'Simulazione attiva':'Invii automatici';const last=data.clock?.at;$('clock').textContent=last?`Ultimo controllo: ${new Intl.DateTimeFormat('it-IT',{timeStyle:'short',timeZone:'Europe/Rome'}).format(last)}`:'Timer non ancora verificato';const interval=data.alarm?.configured?(data.alarm.safetyMinutes||30):1;if(last&&!cfg.paused&&!data.economy?.stop&&!(data.economy?.next>Date.now())&&Date.now()-last>(2*interval+(interval===1?1:5))*60000)$('clock').textContent='Ultimo controllo in ritardo. Verifica il timer.';$('delivery').value=cfg.dryRun?'simulation':'live';$('pause').disabled=false;$('pause').textContent=cfg.paused?'Riprendi programmazione':'Metti in pausa';$('health').textContent=data.health?.message||'Nessuna verifica recente';if($('rows')){$('rows').textContent='';const rows=data.rows.filter(v=>v[0]||v[1]||v[2]).slice(-40).reverse();$('empty').hidden=rows.length>0;for(const v of rows){const tr=document.createElement('tr');let message=v[2]??'';if(v[7])try{message=`Sondaggio: ${JSON.parse(v[7]).name}`;}catch{}for(const text of [formatDate(v[0]),v[1],message]){const td=document.createElement('td'),span=document.createElement('span');span.textContent=text??'';span.className='preview';span.title=text??'';td.append(span);tr.append(td);}const td=document.createElement('td'),badge=document.createElement('span');const status=statusOf(v)||'IN PROGRAMMA';badge.className='badge '+(status==='INVIATO'?'ok':/ERRORE|BLOCCATO|DA VERIFICARE/.test(status)?'error':/SCADUTO|PARZIALE|SIMULATO/.test(status)?'warn':'');badge.textContent=status;badge.title=v[4]||'';td.append(badge);tr.append(td);$('rows').append(tr);} } renderConnection(data);
 }
 let qrTimer;
 function renderConnection(data){
@@ -74,7 +76,7 @@ function renderConnection(data){
     },Math.min(25000,p.expiresAt-Date.now()));
   }
 }
-async function refresh(){try{const data=await api();render(data);showEconomy(data);window.dispatchEvent(new Event('ritmo-state'));}catch(e){alertMessage(e.message);}}
+async function refresh(){try{const data=await api();render(data);showEconomy(data);}catch(e){alertMessage(e.message);}}
 async function action(data,button){button.disabled=true;try{const result=await api(data);alertMessage(result.alarmOk===false?'Modifica salvata, sveglia non confermata.':'');await refresh();return true;}catch(e){alertMessage(e.message);}finally{button.disabled=false;}}
 $('refresh').onclick=refresh;
 $('compose').onclick=()=>{const date=new Date(Date.now()+5*60000);const p=Object.fromEntries(new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Rome',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(date).map(x=>[x.type,x.value]));$('date').value=`${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;$('compose-mode').textContent=state?.settings.dryRun?'Modalità simulazione: questa riga non invierà messaggi.':'Il messaggio sarà inviato dal tuo WhatsApp all’orario indicato.';$('composer').showModal();};
@@ -241,7 +243,6 @@ $('message-form').onsubmit = async event => {
     if(draftId!==requestId || !$('composer').open)return;
     const saved=await api({...draft,attachment});
     $('composer').close();
-    if($('mobile'))location.hash='agenda';
     $('message-form').reset();
     syncMessageType();
     alertMessage(saved.alarmOk===false?'Messaggio salvato, sveglia non confermata. Non reinserirlo. Verifica il timer.':'Messaggio aggiunto alla programmazione.');

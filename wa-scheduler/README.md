@@ -89,7 +89,7 @@ pwsh.exe -NoLogo -NoProfile -Command "Copy-Item -LiteralPath '.env.example' -Des
 
 Scrivi **solo righe di prova** con orario di pochi minuti successivo. Il worker usa `data/state.dryrun.json` e scrive `SIMULATO`. Non si collega a WhatsApp: accetta nomi/numero fittizi e non verifica che esistano realmente. Questa prova verifica Google, la pianificazione e gli aggiornamenti del foglio, non il protocollo WhatsApp.
 
-Per trasformare intenzionalmente una riga simulata in un invio reale, dopo aver arrestato il worker imposta `DRY_RUN=false` e rimetti `DA INVIARE` su quella riga. Il registro reale `data/state.json` è separato. Le righe rimaste `SIMULATO` non partono.
+Per l’invio reale controlla la coda, passa a `DRY_RUN=false` a worker fermo e crea una nuova programmazione con un nuovo ID. Conserva le righe `SIMULATO`. Gli ID assegnati in simulazione dalla dashboard restano di prova anche nel motore reale.
 
 ## 5. Abbinamento e prova reale controllata
 

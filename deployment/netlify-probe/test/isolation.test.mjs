@@ -16,6 +16,7 @@ test('separa configurazioni e destinazioni',()=>{
     cpSync(join(cwd,'netlify.engine.toml'),join(cwd,'netlify.toml'));
     assert.ok(!ok('Panel',panel));
     assert.ok(!ok('Engine',panel));
-    assert.ok(ok('Engine','other'));
+    assert.ok(!ok('Engine','other'));
+    assert.ok(ok('Engine','01234567-89ab-cdef-0123-456789abcdef'));
   }finally{rmSync(cwd,{recursive:true,force:true})}
 });

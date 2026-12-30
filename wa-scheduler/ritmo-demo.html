@@ -219,7 +219,7 @@ function showDetail(row){
     box.append(buttons);host.append(box);
   }
   if(row.note)host.append(el('p','detail-note',row.note));
-  if(['ERRORE','PARZIALE','SIMULATO'].includes(row.status) && !row.uncertain){const retry=el('button','button quiet','Rimetti in programma i destinatari mancanti');retry.onclick=async()=>{try{await post(`/api/messages/${row.id}/retry`,{});$('#detail-dialog').close();toast('Messaggio rimesso in programma.');await refresh();}catch(e){toast(e.message);}};host.append(retry);}
+  if(['ERRORE','PARZIALE'].includes(row.status) && !row.uncertain){const retry=el('button','button quiet','Rimetti in programma i destinatari mancanti');retry.onclick=async()=>{try{await post(`/api/messages/${row.id}/retry`,{});$('#detail-dialog').close();toast('Messaggio rimesso in programma.');await refresh();}catch(e){toast(e.message);}};host.append(retry);}
   $('#duplicate-message').disabled=Boolean(row.uncertain) || row.status==='IN INVIO';
   $('#duplicate-message').title=row.uncertain?'Risolvi prima l’esito incerto':'';
   if(!$('#detail-dialog').open)$('#detail-dialog').showModal();

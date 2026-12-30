@@ -1,7 +1,7 @@
 import { createSign } from 'node:crypto';
 let cached;
 export async function sheetValues(env, range='Messaggi!A2:H') {
-  // A single read per minute, without loading Baileys or the full Google SDK.
+  // A single read per check, without loading Baileys or the full Google SDK.
   const now=Date.now();
   if(!cached || cached.until<now) {
     const c=JSON.parse(env.GOOGLE_SERVICE_ACCOUNT_JSON);

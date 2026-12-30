@@ -7,7 +7,7 @@ import { restoreBaileysAuth } from './baileys-auth.mjs';
 // The caller holds the same lock used by pairing. Open the socket on first use.
 export function cloudWhatsApp(store, cache, publishGroups) {
   let socket, auth, connection;
-  let ready = false;
+  let ready = false, closed = false;
   async function connect() {
     auth = await restoreBaileysAuth({ store, ...runtime });
     if (!auth.state.creds.me?.id) throw new Error('Abbinamento mancante');
@@ -22,6 +22,7 @@ export function cloudWhatsApp(store, cache, publishGroups) {
         socket.end(new Error('Salvataggio sessione fallito'));
       }));
       socket.ev.on('connection.update', update => {
+        if (closed) return;
         if (update.connection === 'open') { clearTimeout(timer); ready = true; resolve(); }
         if (update.connection === 'close' || update.qr) {
           clearTimeout(timer); ready = false;
@@ -32,9 +33,20 @@ export function cloudWhatsApp(store, cache, publishGroups) {
       });
     });
   }
-  async function connected() { await (connection ??= connect()); return ready; }
+  async function connected() { if (closed) return false; await (connection ??= connect()); return ready; }
   async function requireConnection() {
     if (!(await connected())) throw Object.assign(new Error('WhatsApp scollegato'), { definitelyNotSent: true });
+  }
+  async function send(jid, message) {
+    if (!ready) throw Object.assign(new Error('WhatsApp scollegato'), { definitelyNotSent: true });
+    let timer;
+    try {
+      const timeout = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Conferma WhatsApp scaduta')), 20000);
+      });
+      const result = await Promise.race([socket.sendMessage(jid, message), timeout]);
+      if (!result?.key?.id) throw new Error('Conferma WhatsApp assente');
+    } finally { clearTimeout(timer); }
   }
   return {
     isReady: () => true,
@@ -50,42 +62,26 @@ export function cloudWhatsApp(store, cache, publishGroups) {
       return result?.exists ? result.jid : null;
     },
     async findGroups(name) {
-      let record = await cache.get('groups');
-      if (!record || Date.now() - record.fetchedAt >= 86400000) {
-        await requireConnection();
+      await requireConnection();
+      const account = runtime.jidNormalizedUser(auth.state.creds.me.id);
+      const cacheKey = 'groups:' + account;
+      let record = await cache.get(cacheKey);
+      if (!record?.groups || Date.now() - record.fetchedAt >= 86400000) {
         const groups = Object.values(await socket.groupFetchAllParticipating())
           .map(({ id, subject }) => ({ id, subject }));
         record = { groups, fetchedAt: Date.now() };
         await publishGroups(groups);
-        await cache.set('groups', record);
+        await cache.set(cacheKey, record);
       }
       return record.groups.filter(group => norm(group.subject) === norm(name));
     },
-    async sendText(jid, text, attachment) {
-      if (!ready) throw Object.assign(new Error('WhatsApp scollegato'), { definitelyNotSent: true });
-      let timer;
-      try {
-        const timeout = new Promise((_, reject) => {
-          timer = setTimeout(() => reject(new Error('Conferma WhatsApp scaduta')), 20000);
-        });
-        const message = !attachment ? { text } : attachment.type.startsWith('image/')
-          ? { image: attachment.buffer, mimetype: attachment.type, caption: text }
-          : { document: attachment.buffer, mimetype: attachment.type, fileName: attachment.name, caption: text };
-        const result = await Promise.race([socket.sendMessage(jid, message), timeout]);
-        if (!result?.key?.id) throw new Error('Conferma WhatsApp assente');
-      } finally { clearTimeout(timer); }
+    sendText(jid, text, attachment) {
+      const message = !attachment ? { text } : attachment.type.startsWith('image/')
+        ? { image: attachment.buffer, mimetype: attachment.type, caption: text }
+        : { document: attachment.buffer, mimetype: attachment.type, fileName: attachment.name, caption: text };
+      return send(jid, message);
     },
-    async sendPoll(jid, poll) {
-      if (!ready) throw Object.assign(new Error('WhatsApp scollegato'), { definitelyNotSent: true });
-      let timer;
-      try {
-        const timeout = new Promise((_, reject) => {
-          timer = setTimeout(() => reject(new Error('Conferma WhatsApp scaduta')), 20000);
-        });
-        const result = await Promise.race([socket.sendMessage(jid, { poll }), timeout]);
-        if (!result?.key?.id) throw new Error('Conferma WhatsApp assente');
-      } finally { clearTimeout(timer); }
-    },
-    async close() { try { socket?.end(); } finally { await auth?.flush(); } },
+    sendPoll(jid, poll) { return send(jid, { poll }); },
+    async close() { closed = true; ready = false; try { socket?.end(); } finally { await auth?.flush(); } },
   };
 }

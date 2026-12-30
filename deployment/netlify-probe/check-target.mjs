@@ -5,7 +5,7 @@ const read = p => readFileSync(new URL(p,root),'utf8');
 const [target,id] = process.argv.slice(2);
 assert.ok(['Panel','Engine'].includes(target));
 const panel = target==='Panel';
-assert.ok(id && id.trim());
+assert.match(id || '',/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i,'ID sito non valido');
 assert.equal(id.toLowerCase()==='0046ce11-e178-4ec1-9e7e-27b66da28b72',panel,'Destinazione incoerente');
 const dir = panel?'public':'engine-public';
 const fn = panel?'panel-functions':'engine-functions';

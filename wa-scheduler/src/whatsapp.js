@@ -95,7 +95,13 @@ export class WhatsApp {
     sock.ev.on('creds.update', () => { Promise.resolve().then(saveCreds).catch(e => this.onFatal?.(`Credenziali non salvabili: ${e.message}`)); });
     sock.ev.on('connection.update', u => { this.#onUpdate(u, sock).catch(e => this.log.error(`Evento di connessione: ${e.message}`)); });
     sock.ev.on('group-participants.update', update => this.metadata.delete(update.id));
-    sock.ev.on('groups.update', updates => { for (const update of updates) this.metadata.delete(update.id); });
+    sock.ev.on('groups.update', updates => {
+      if (sock !== this.sock) return;
+      for (const update of updates) {
+        this.metadata.delete(update.id);
+        if (update.subject !== undefined) this.groupsCache = null;
+      }
+    });
   }
 
   async #onUpdate(u, sock) {
@@ -123,6 +129,13 @@ export class WhatsApp {
     }
 
     if (connection === 'open') {
+      const account = sock.user?.id && this.runtime.jidNormalizedUser?.(sock.user.id);
+      if (!account || account !== this.account) {
+        this.numberCache.clear();
+        this.metadata.clear();
+        if (!account || this.groupsCache?.account !== account) this.groupsCache = null;
+      }
+      this.account = account;
       this.ready = true;
       this.registered = true;
       this.backoff = 0;
@@ -206,6 +219,11 @@ export class WhatsApp {
     });
   }
 
+  async selfJid() {
+    if (!this.ready || !this.account) throw notSent('Identità WhatsApp non disponibile');
+    return this.account;
+  }
+
   /** Numero (solo cifre con prefisso) -> jid, oppure null se non è su WhatsApp. */
   async lookupNumber(digits) {
     if (this.numberCache.has(digits)) return this.numberCache.get(digits);
@@ -224,7 +242,7 @@ export class WhatsApp {
     const map = await this.sock.groupFetchAllParticipating();
     for (const g of Object.values(map)) this.metadata.set(g.id, { at: this.now(), data: g });
     const groups = Object.values(map).map((g) => ({ id: g.id, subject: g.subject }));
-    this.groupsCache = { fetchedAt: this.now(), groups };
+    this.groupsCache = { account: this.account, fetchedAt: this.now(), groups };
     try {
       fs.writeFileSync(this.groupsFile, JSON.stringify(this.groupsCache));
     } catch {
@@ -272,7 +290,8 @@ export class WhatsApp {
     });
     try {
       const send = Promise.resolve().then(() => sock.sendMessage(jid, payload));
-      await Promise.race([send, timeout]);
+      const result = await Promise.race([send, timeout]);
+      if (!result?.key?.id) throw new Error('Conferma WhatsApp assente');
     } catch (e) {
       throw new UncertainSendError(e.message);
     } finally {

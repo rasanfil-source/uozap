@@ -1,9 +1,3 @@
-// Funzioni di utilità: date/fusi orari, numeri di telefono, log, attese.
-
-export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-export const randBetween = (min, max) => Math.round(min + Math.random() * (max - min));
-
 /** Normalizza una stringa per i confronti (spazi, maiuscole). */
 export const norm = (s) =>
   String(s ?? '')
@@ -22,18 +16,17 @@ export function splitRecipients(cell) {
 
 // ---------------------------------------------------------------- date
 
+// The timezone formatter is reusable across all rows, including DST changes.
+let offsetFormatter, offsetZone;
 function tzOffsetMs(epochMs, timeZone) {
-  const dtf = new Intl.DateTimeFormat('en-US', {
-    timeZone,
-    hourCycle: 'h23',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  });
-  const p = Object.fromEntries(dtf.formatToParts(new Date(epochMs)).map((x) => [x.type, x.value]));
+  if (!offsetFormatter || offsetZone !== timeZone) {
+    offsetFormatter = new Intl.DateTimeFormat('en-US', {
+      timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', second: '2-digit',
+    });
+    offsetZone = timeZone;
+  }
+  const p = Object.fromEntries(offsetFormatter.formatToParts(new Date(epochMs)).map((x) => [x.type, x.value]));
   const asUTC = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second);
   return asUTC - Math.floor(epochMs / 1000) * 1000;
 }
@@ -136,6 +129,3 @@ export function normalizePhone(raw, defaultCountryCode = '39') {
   }
   return /^[1-9]\d{7,14}$/.test(digits) ? digits : null;
 }
-
-// ------------------------------------------------------------------ log
-

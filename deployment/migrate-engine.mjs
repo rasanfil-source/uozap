@@ -1,17 +1,21 @@
-import {api,token,panelId} from './netlify-admin.mjs';
+import {token,panelId} from './netlify-admin.mjs';
 import {getStore} from './netlify-probe/node_modules/@netlify/blobs/dist/main.js';
 import {readFile} from 'node:fs/promises';
 const engine=JSON.parse(await readFile(new URL('./engine.json',import.meta.url),'utf8'));
 const source=name=>getStore({name,siteID:panelId,token,consistency:'strong',region:'eu-central-1'});
 const target=name=>getStore({name,siteID:engine.id,token,consistency:'strong',region:'eu-central-1'});
 const marker='retired-to:'+engine.id;
-const session=source('your-google-project-session');
-const current=await session.get('locks/ritmo');
-if(current!==marker){const claimed=await session.set('locks/ritmo',marker,{onlyIfNew:true});if(!claimed.modified)throw new Error('Sessione ancora in uso: migrazione rinviata');}
+const sessionName=process.env.RITMO_SESSION_STORE?.trim();
+if(!sessionName?.endsWith('-session') || sessionName==='your-google-project-session')throw Error('Indicare il nome reale di RITMO_SESSION_STORE prima della migrazione.');
+if(!engine.id || engine.id===panelId)throw Error('Destinazione migrazione non valida');
 const cfg=await target('ritmo-control').get('settings',{type:'json'});
 if(cfg && !cfg.paused) throw new Error('Sospendere il nuovo worker prima della migrazione');
+const session=source(sessionName);
+if(!await session.get('sessions/ritmo'))throw Error('Sessione di origine assente. Migrazione interrotta.');
+const current=await session.get('locks/ritmo');
+if(current!==marker){const claimed=await session.set('locks/ritmo',marker,{onlyIfNew:true});if(!claimed.modified)throw new Error('Sessione ancora in uso: migrazione rinviata');}
 let count=0;
-for(const name of ['your-google-project-session','ritmo-message-journal','ritmo-pairing-notices']) {
+for(const name of [sessionName,'ritmo-message-journal','ritmo-pairing-notices']) {
   const from=source(name),to=target(name);
   for await(const page of from.list({paginate:true})) for(const blob of page.blobs){
     if(blob.key.startsWith('locks/'))continue;

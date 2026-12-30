@@ -1,7 +1,10 @@
 $ErrorActionPreference='Stop'
 $workspace=[System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
-$stage=Join-Path $workspace 'release-cloud-v3'
+$stage=Join-Path $workspace ('release-cloud-v3-'+[Guid]::NewGuid().ToString('N'))
+try {
 New-Item -ItemType Directory -Force -Path $stage | Out-Null
+New-Item -ItemType Directory -Force -Path (Join-Path $stage 'deployment') | Out-Null
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'deploy-ritmo.ps1') -Destination (Join-Path $stage 'deployment')
 $worker=Join-Path $stage 'wa-scheduler'
 New-Item -ItemType Directory -Force -Path $worker | Out-Null
 foreach($folder in @('src','test','web','scripts')){Copy-Item -LiteralPath (Join-Path $workspace "wa-scheduler/$folder") -Destination $worker -Recurse -Force}
@@ -13,9 +16,12 @@ Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'netlify-probe') -File | Whe
 $files=Get-ChildItem -LiteralPath $stage -Recurse -File
 $forbidden=$files | Where-Object {$_.Name -eq '.env' -or $_.Name -match 'service.account|your-google-project-.*\.json' -or $_.FullName -match '[\\/]data[\\/]auth[\\/]|[\\/]\.netlify[\\/]'}
 if($forbidden){throw 'Excluded sensitive file found in package'}
-foreach($file in $files){if([System.IO.File]::ReadAllText($file.FullName) -match '-----BEGIN (RSA )?PRIVATE KEY-----'){throw 'Private key found in package'}}
+foreach($file in $files){if($file.Extension -notin @('.png','.ttf','.jpg','.woff','.woff2') -and [System.IO.File]::ReadAllText($file.FullName) -match '-----BEGIN (RSA )?PRIVATE KEY-----'){throw 'Private key found in package'}}
 $zip=Join-Path $workspace 'ritmo-cloud-v3.2.0.zip'
 Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip -Force
 $hash=(Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
 Set-Content -LiteralPath (Join-Path $workspace 'ritmo-cloud-v3.2.0.sha256') -Value "$hash  ritmo-cloud-v3.2.0.zip"
 [pscustomobject]@{archive=$zip;files=$files.Count;sha256=$hash;bytes=(Get-Item -LiteralPath $zip).Length}|ConvertTo-Json
+} finally {
+  if(Test-Path -LiteralPath $stage){Remove-Item -LiteralPath $stage -Recurse -Force}
+}

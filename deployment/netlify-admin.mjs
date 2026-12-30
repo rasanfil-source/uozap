@@ -1,9 +1,10 @@
 // Local operations only. Never deploy this file or print tokens/environment values.
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
-import { createHmac } from 'node:crypto';
-const cliRoot = 'C:/Users/romolo/AppData/Local/npm-cache/_npx/da5c1b6ea715e8b4/node_modules/netlify-cli';
-const require = createRequire(cliRoot + '/package.json');
+import { join, resolve } from 'node:path';
+if (!process.env.NETLIFY_CLI_ROOT) throw new Error('Imposta NETLIFY_CLI_ROOT sulla cartella del pacchetto netlify-cli installato.');
+export const cliRoot = resolve(process.env.NETLIFY_CLI_ROOT);
+const require = createRequire(join(cliRoot, 'package.json'));
 const { readStoredAPIToken } = await import(pathToFileURL(require.resolve('@netlify/dev-utils')));
 const { NetlifyAPI } = await import(pathToFileURL(require.resolve('@netlify/api')));
 const stored = await readStoredAPIToken();
@@ -12,7 +13,6 @@ export const token = stored.token;
 export const api = new NetlifyAPI(token);
 export const panelId = '0046ce11-e178-4ec1-9e7e-27b66da28b72';
 export const accountId = '6b05b4f04aead4aafff92daf';
-export const machineKeyFor = siteId => createHmac('sha256',token).update('Ritmo machine access:'+siteId).digest('hex');
 export async function envValues(siteId) {
   const entries = await api.getEnvVars({ account_id: accountId, site_id: siteId, context_name: 'production' });
   return Object.fromEntries(entries.filter(e=>!e.is_secret).map(e => [e.key, e.values.find(v => v.context === 'production')?.value ?? e.values.find(v => v.context === 'all')?.value]));

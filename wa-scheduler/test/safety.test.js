@@ -5,7 +5,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { pathToFileURL } from 'node:url';
 import { EventEmitter } from 'node:events';
 import { Scheduler } from '../src/scheduler.js';
 import { State } from '../src/state.js';
@@ -126,10 +125,10 @@ test('rilascio consentito solo al proprietario, trasferimento esplicito',async()
 
 test('lock reale tra processi: blocca e si libera dopo terminazione improvvisa',async()=>{
   const dir=temp(), file=path.join(dir,'lock.sqlite');
-  const script=`import {acquireLock} from ${JSON.stringify(pathToFileURL(path.resolve('src/lock.js')).href)};acquireLock(process.argv[1]);console.log('LOCKED');setInterval(()=>{},1000);`;
+  const script=`import {acquireLock} from ${JSON.stringify(new URL('../src/lock.js',import.meta.url).href)};acquireLock(process.argv[1]);console.log('LOCKED');setInterval(()=>{},1000);`;
   const child=spawn(process.execPath,['--input-type=module','-e',script,file],{stdio:['ignore','pipe','pipe']});
   try{await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(new Error('worker timeout')),10000);child.stdout.once('data',()=>{clearTimeout(timer);resolve();});child.once('error',reject);});assert.throws(()=>acquireLock(file),/già in esecuzione/);}
-  finally{const exit=once(child,'exit');child.kill('SIGKILL');await exit;}
+  finally{if(child.exitCode===null && child.signalCode===null){const exit=once(child,'exit');child.kill('SIGKILL');await exit;}}
   const release=acquireLock(file);release();
 });
 
@@ -137,7 +136,7 @@ function adapter(options={}) {
   let time=1000, fail=false;
   const timers=new Map();let timerId=0;const sockets=[];
   const setTimer=(fn,ms)=>{const key=++timerId;timers.set(key,{fn,ms});return key;};
-  const runtime={useMultiFileAuthState:async()=>{if(fail)throw new Error('apertura fallita');return {state:{creds:{registered:true}},saveCreds:async()=>{}};},fetchLatestBaileysVersion:async()=>({version:[1,2,3]}),Browsers:{ubuntu:()=>[]},DisconnectReason:{loggedOut:401,connectionReplaced:440,restartRequired:515},logger:{},qrcode:{generate(){}},makeWASocket:()=>{const socket={ev:new EventEmitter(),sendPresenceUpdate:async()=>{},sendMessage:options.sendMessage || (async()=>({})),end(){this.ev.emit('connection.update',{connection:'close'});},groupFetchAllParticipating:async()=>({g:{id:'g@g.us',subject:'Test',participants:[]}})};sockets.push(socket);return socket;}};
+  const runtime={jidNormalizedUser:id=>id,useMultiFileAuthState:async()=>{if(fail)throw new Error('apertura fallita');return {state:{creds:{registered:true}},saveCreds:async()=>{}};},fetchLatestBaileysVersion:async()=>({version:[1,2,3]}),Browsers:{ubuntu:()=>[]},DisconnectReason:{loggedOut:401,connectionReplaced:440,restartRequired:515},logger:{},qrcode:{generate(){}},makeWASocket:()=>{const socket={ev:new EventEmitter(),sendPresenceUpdate:async()=>{},sendMessage:options.sendMessage || (async()=>({})),end(){this.ev.emit('connection.update',{connection:'close'});},groupFetchAllParticipating:async()=>({g:{id:'g@g.us',subject:'Test',participants:[]}})};sockets.push(socket);return socket;}};
   const wa=new WhatsApp({dataDir:temp()},quiet,{runtime,now:()=>time,setTimeout:setTimer,clearTimeout:id=>timers.delete(id),sleep:async()=>{}});
   return {wa,timers,sockets,setTime:t=>time=t,setFail:v=>fail=v,async update(update){sockets.at(-1).ev.emit('connection.update',update);await new Promise(resolve=>setImmediate(resolve));},async timer(ms){const hit=[...timers].findLast(([,v])=>v.ms===ms);assert.ok(hit,`timer ${ms} atteso`);timers.delete(hit[0]);await hit[1].fn();}};
 }
@@ -164,4 +163,34 @@ test('timeout dopo richiesta accettata diventa esito incerto',async()=>{
 });
 test('la cache evita nuove richieste gruppi entro il giorno',async()=>{
   const f=adapter();await f.wa.connect();await f.update({connection:'open'});let calls=0;f.sockets[0].groupFetchAllParticipating=async()=>{calls++;return {g:{id:'g@g.us',subject:'Test',participants:[]}};};await f.wa.listGroups();await f.wa.listGroups();await f.wa.findGroups('Test');assert.equal(calls,1);await f.wa.close();
+});
+
+test('il worker locale richiede un ID messaggio come il motore cloud',async()=>{
+  for(const result of [undefined,{}, {key:{id:'esito'}}]){
+    const f=adapter({sendMessage:async()=>result});
+    await f.wa.connect();
+    await f.update({connection:'open'});
+    try {
+      const delivery=f.wa.sendText('1@s.whatsapp.net','test');
+      if(result?.key?.id)await delivery;
+      else await assert.rejects(delivery,UncertainSendError);
+    } finally {await f.wa.close()}
+  }
+});
+
+test('il worker locale cambia identità e svuota la cache dei gruppi al cambio account',async()=>{
+  const f=adapter();
+  await f.wa.connect();
+  f.sockets[0].user={id:'a@s.whatsapp.net'};
+  await f.update({connection:'open'});
+  assert.equal(await f.wa.selfJid(),'a@s.whatsapp.net');
+  await f.wa.listGroups();
+  await f.update({connection:'close'});
+  await f.timer(1000);
+  f.sockets[1].user={id:'b@s.whatsapp.net'};
+  f.sockets[1].groupFetchAllParticipating=async()=>({b:{subject:'Secondo',id:'b@g.us'}});
+  await f.update({connection:'open'});
+  assert.equal(await f.wa.selfJid(),'b@s.whatsapp.net');
+  assert.equal((await f.wa.listGroups())[0].id,'b@g.us');
+  await f.wa.close();
 });
