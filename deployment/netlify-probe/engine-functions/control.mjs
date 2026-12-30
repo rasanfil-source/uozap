@@ -81,7 +81,7 @@ export default async function(request,context) {
     } else if(data.action==='add') {
       const lists = data.list ? await contacts() : {};
       if(data.list && (!Object.hasOwn(lists,data.list)||data.revision!==revision(lists[data.list])))
-        throw new ListError('Lista cambiata. Riapri la composizione e controlla i destinatari.');
+        throw Object.assign(new ListError('Lista cambiata. Riapri la composizione e controlla i destinatari.'),{code:'LIST_CHANGED'});
       const to = data.list && Object.hasOwn(lists, data.list) ? lists[data.list].join('; ')
         : !data.list && typeof data.to === 'string' ? data.to.trim() : '';
       if(typeof data.date!=='string'||!(parseSheetDate(data.date,'Europe/Rome')>Date.now()) || !to || to.length>12000
@@ -107,7 +107,7 @@ export default async function(request,context) {
       const id = messageId(requestId, {file,poll,simulation});
       if(data.requestId){
         const claim=await controls().setJSON('drafts/'+requestId,{at:Date.now()},{onlyIfNew:true});
-        if(!claim.modified)throw new ListError('Salvataggio già tentato. Controlla il foglio e verifica la presenza della riga prima di creare una nuova programmazione.');
+        if(!claim.modified)throw Object.assign(new ListError('Salvataggio già tentato. Controlla il foglio e verifica la presenza della riga prima di creare una nuova programmazione.'),{code:'DUPLICATE_REQUEST'});
       }
       if (file) await attachmentStore(store('ritmo-attachments'), await sessionKey()).save(id, file);
       await sheet.appendMessage({date:data.date,to,text:poll?.name ?? data.text,id,poll});
@@ -117,5 +117,5 @@ export default async function(request,context) {
     } else return new Response(null,{status:400,headers});
     const alarmOk=!['add','settings','reset-auto'].includes(data.action) || await refreshAlarm();
     return Response.json({ok:true,alarmOk},{headers});
-  } catch (e) { if(e instanceof ListError)return Response.json({error:e.message},{status:409,headers});return Response.json({error:'Operazione non completata. Controlla lo stato prima di riprovare.'},{status:503,headers}); }
+  } catch (e) { if(e instanceof ListError)return Response.json({error:e.message,code:e.code},{status:409,headers});return Response.json({error:'Operazione non completata. Controlla lo stato prima di riprovare.'},{status:503,headers}); }
 }

@@ -520,8 +520,9 @@ $('composer').onsubmit=async event=>{
     if(data.list?await listDuplicate(state.rows,data):duplicate(state.rows,data)) return error('Questo messaggio è già registrato per lo stesso orario e gli stessi destinatari.');
     const invalid=validate(data);
     if(invalid) return error(invalid[1]);
+    let result;
     try {
-      await request(data.list?{...data,to:''}:data);
+      result=await request(data.list?{...data,to:''}:data);
     } catch (e) {
       if(e.message==='login'){unavailable(e);return;}
       if(e.message==='revision'){
@@ -529,7 +530,7 @@ $('composer').onsubmit=async event=>{
         return error('Lista modificata o non valida. Controllala e selezionala di nuovo.');
       }
       uncertain=true;
-      error('Salvataggio non confermato. La riga potrebbe essere già presente. Controlla il foglio prima di riprovare.');
+      error(e.message==='duplicate'?'Salvataggio già tentato. Controlla il foglio prima di riprovare.':'Salvataggio non confermato. La riga potrebbe essere già presente. Controlla il foglio prima di riprovare.');
       await refresh();
       return;
     }
@@ -540,7 +541,8 @@ $('composer').onsubmit=async event=>{
     setWhen(presets(Date.now())[0]);
     changeTab('pending');
     showView('agenda');
-    toast((demo?'Aggiunto alla demo':state.settings.paused?'Registrato in pausa':state.settings.dryRun?'Simulazione programmata':'Messaggio programmato')+' · '+data.date.slice(-5));
+    if(result?.alarmOk===false) toast('Messaggio salvato. Sveglia non confermata, controlla il pannello. Non reinserirlo.');
+    else toast((demo?'Aggiunto alla demo':state.settings.paused?'Registrato in pausa':state.settings.dryRun?'Simulazione programmata':'Messaggio programmato')+' · '+data.date.slice(-5));
     await refresh();
   } finally {
     saving=false;

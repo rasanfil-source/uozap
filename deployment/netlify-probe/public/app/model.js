@@ -130,11 +130,12 @@ export function serviceStatus(data, upcoming, now=Date.now()){
   const stale=!paused && !waiting && !gate.stop && (!last || now-last>180000)
     && !(gate.reason && gate.next && now-gate.next<90000);
   const deferred=!paused && !gate.stop && retry;
-  const error=data.health?.status==='error';
+  const error=['error','sheet-error'].includes(data.health?.status) || Boolean(gate.isolated?.length);
   const review=gate.stop || stale || error || data.sheetError || upcoming.some(r=>r.issue);
   if(gate.stop)notices.push('Programmazione sospesa per protezione. Controlla il pannello prima di riattivarla.');
   if(data.sheetError)notices.push('Foglio non disponibile. Impossibile verificare la coda.');
-  if(error)notices.push(data.health.message || 'Controlla il servizio nel pannello.');
+  if(gate.isolated?.length)notices.push('Tentativi esauriti per le righe '+gate.isolated.join(', ')+'. Controlla il pannello.');
+  if(['error','sheet-error'].includes(data.health?.status))notices.push(data.health.message || 'Controlla il servizio nel pannello.');
   if(stale)notices.push('Timer non aggiornato. Gli invii potrebbero subire ritardi.');
   if(upcoming.some(r=>r.issue))notices.push('Controlla i dati dei messaggi in programma.');
   if(paused)notices.push('Gli invii sono in pausa. Le nuove righe resteranno in attesa della ripresa.');
@@ -142,6 +143,8 @@ export function serviceStatus(data, upcoming, now=Date.now()){
   const next=deferred?'Prossimo controllo alle '+local(gate.next).time+' (ora italiana).':'';
   if(deferred && !emptyDelay){
     const why=gate.reason==='RIGHE_INVARIATE'?'Il foglio non è cambiato dopo l’ultima elaborazione.':
+      gate.reason==='PRENOTAZIONE_FOGLIO'?'Prenotazione sul foglio non confermata.':
+      gate.reason==='ESITO_FOGLIO'?'Esito non aggiornato sul foglio. Verifica prima di riprovare.':
       ['LETTURA','GOOGLE'].includes(gate.reason)?'Lettura del foglio non riuscita.':
       'Il controllo precedente non è riuscito.';
     notices.push(why+' '+next);

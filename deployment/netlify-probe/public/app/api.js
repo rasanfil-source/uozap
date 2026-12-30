@@ -14,7 +14,11 @@ export async function request(payload) {
       ...(payload ? {body:JSON.stringify(payload)} : {})
     });
     if([401,403,404].includes(res.status)) throw new Error('login');
-    if(res.status===409)throw new Error('revision');
+    if(res.status===409){
+      const conflict=await res.json().catch(()=>({}));
+      if(conflict?.code==='LIST_CHANGED')throw new Error('revision');
+      throw new Error(conflict?.code==='DUPLICATE_REQUEST'?'duplicate':'conflict');
+    }
     if(!res.ok || !res.headers.get('content-type')?.includes('application/json')) throw new Error('unavailable');
     const data = await res.json();
     if(payload?.action==='directory'){
@@ -27,7 +31,7 @@ export async function request(payload) {
     }
     if(payload) {
       if(data?.ok!==true) throw new Error('unknown');
-      return;
+      return {alarmOk:data.alarmOk!==false};
     }
     if(!Array.isArray(data?.rows) || !data.rows.every(Array.isArray) ||
        typeof data.settings?.paused!=='boolean' || typeof data.settings?.dryRun!=='boolean') throw new Error('invalid');

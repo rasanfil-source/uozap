@@ -23,7 +23,7 @@ def mock(route):
             if req.post_data_json['action']=='add' and req.headers.get('x-ritmo-view')=='app':
                 assert len(req.headers['x-ritmo-add'])==32
                 posts.append(req.post_data_json)
-                return route.fulfill(json={'ok':True})
+                return route.fulfill(json={'ok':True,'alarmOk':False})
             if req.post_data_json['action']=='catalog':
                 return route.fulfill(json={'catalog':[dict(name='Demo',count=2,revision='a'*64)]})
             posts.append(req.post_data_json)
@@ -81,6 +81,7 @@ with sync_playwright() as pw:
     p.fill('#message','Prova locale')
     p.click('#schedule')
     p.wait_for_selector('#history:visible')
+    expect(p.locator('#toast')).to_contain_text('Sveglia non confermata')
     assert posts[-1]['simulation'] and posts[-1]['list']=='Demo'
     assert posts[-1]['text']=='Prova locale'
     p.click('#history')

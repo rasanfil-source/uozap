@@ -190,6 +190,7 @@ export class GoogleSheet {
         return false;
       }
       stage = 'SCRITTURA';
+      // A filtered single-row write with null placeholders needs explicit ROWS even when the read succeeds without it.
       const written = await this.#retry(() => api.values.batchUpdateByDataFilter({spreadsheetId, requestBody:{
         valueInputOption:'RAW', data:[{dataFilter, majorDimension:'ROWS', values:[values]}]
       }}), 'scrittura riga');

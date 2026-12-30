@@ -131,7 +131,7 @@ export class Scheduler {
         st = await this.state.get(r.id);
       } else {
         const note = this.#uncertainNote(r, st);
-        if (statusOf(r) !== 'DA VERIFICARE' || r.note !== note) await this.sheet.update(r.id, { status: 'DA VERIFICARE', note });
+        if (statusOf(r) !== 'DA VERIFICARE' || r.note !== note) await this.#writeResult(r, 'DA VERIFICARE', note);
         r.status = 'DA VERIFICARE'; r.note = note;
         return;
       }
@@ -143,7 +143,7 @@ export class Scheduler {
     }
     if (statusOf(r) !== 'IN INVIO') return;
     if (st?.finalStatus) {
-      await this.sheet.update(r.id, { status: st.finalStatus, note: st.finalNote || '' });
+      await this.#writeResult(r, st.finalStatus, st.finalNote || '');
       r.status = st.finalStatus; return;
     }
     if (st?.version === 3 && !st.inflight) {
@@ -152,7 +152,7 @@ export class Scheduler {
     }
     const note = 'Registro del vecchio invio assente o incompleto. Controlla TUTTI i destinatari su WhatsApp e crea nuove righe soltanto per quelli mancanti. Non cancellare il vecchio registro.';
     await this.state.set(r.id, { finalStatus: 'DA VERIFICARE', finalNote: note });
-    await this.sheet.update(r.id, { status: 'DA VERIFICARE', note });
+    await this.#writeResult(r, 'DA VERIFICARE', note);
     r.status = 'DA VERIFICARE';
   }
 
@@ -312,6 +312,9 @@ export class Scheduler {
   }
   async #finish(r, status, note) {
     await this.state.set(r.id, { finalStatus: status, finalNote: note });
+    await this.#writeResult(r, status, note);
+  }
+  async #writeResult(r, status, note) {
     try {
       if (await this.sheet.update(r.id, { status, note }) !== false) return;
     } catch {
