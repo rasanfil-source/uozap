@@ -1,3 +1,13 @@
+# 30 dicembre 2026 · aggiornamenti su main
+
+- Cloud e worker conservano la scadenza durante la pausa, verificano il destinatario «Me stesso» e trattano una conferma WhatsApp priva di ID come incerta.
+- Scrittura su Fogli con righe esplicite nelle richieste filtrate e verifica della prenotazione e dell’esito.
+- Sveglia Apps Script, controllo di sicurezza e tentativi separati per riga. Pannello e PWA rispettano il tempo di attesa.
+- Ripristinata la PWA autonoma in `/app/`. Nel riquadro di avviso il comando «Aggiorna» mantiene il margine e va a capo se necessario. Il QR resta nel pannello.
+- Rimossi i prototipi dismessi e le loro dipendenze. Aggiunti test di flusso e prove del layout con testo ingrandito.
+
+Le voci seguenti descrivono le versioni storiche del worker locale.
+
 # 2.0.1
 
 - Percorso DATA_DIR configurabile: sessione e registri possono stare fuori da OneDrive anche mantenendo i sorgenti nella cartella sincronizzata.

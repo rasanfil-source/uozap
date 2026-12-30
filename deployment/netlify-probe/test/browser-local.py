@@ -33,6 +33,37 @@ def mock(route):
     elif path in ('','ritmo.css','ritmo.js'):
         route.fulfill(path=root/'public'/(path or 'index.html'),headers=cfg['headers'][0]['values'])
     else: route.abort()
+def check_warning(page):
+    # Measure painted text as well as button boxes. Flex items can shrink
+    # while their labels still bleed into the padding or adjacent text.
+    page.evaluate("document.fonts.ready")
+    warning=page.locator('#warning')
+    expect(warning).to_be_visible()
+    original=page.locator('#warningText').inner_text()
+    assert 'Gli invii sono in pausa' in original
+    for width in (320,360,375,390,520,768,1024):
+        page.set_viewport_size(dict(width=width,height=800))
+        for size,message in [(None,original.split(' Simulazione')[0]),(None,original),(26,original+' '+('X'*80))]:
+            result=warning.evaluate("""(box,[size,message])=>{
+                const text=box.querySelector('#warningText'), button=box.querySelector('#retry');
+                text.textContent=message;
+                box.style.fontSize=size?size+'px':'';
+                const outer=box.getBoundingClientRect(), css=getComputedStyle(box);
+                const range=document.createRange();
+                range.selectNodeContents(button);
+                const label=range.getBoundingClientRect(), action=button.getBoundingClientRect();
+                const body=text.getBoundingClientRect();
+                return {right:outer.right-Math.max(label.right,action.right,body.right),
+                    left:Math.min(label.left,action.left,body.left)-outer.left,
+                    padding:parseFloat(css.paddingRight),
+                    gap:Math.max(action.left-body.right,action.top-body.bottom),
+                    fit:[text,button,box].every(el=>el.scrollWidth<=el.clientWidth+1)
+                        && label.left>=action.left-1 && label.right<=action.right+1};
+            }""",[size,message])
+            assert result['fit'] and min(result['left'],result['right'])>=result['padding']>=10 and result['gap']>=6, (width,size,result)
+    warning.evaluate("""(box,value)=>{box.style.fontSize='';box.querySelector('#warningText').textContent=value}""",original)
+    page.set_viewport_size(dict(width=375,height=800))
+
 with sync_playwright() as pw:
     browser=pw.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH'))
     p=browser.new_page()
@@ -84,6 +115,9 @@ with sync_playwright() as pw:
     expect(p.locator('#toast')).to_contain_text('Sveglia non confermata')
     assert posts[-1]['simulation'] and posts[-1]['list']=='Demo'
     assert posts[-1]['text']=='Prova locale'
+    check_warning(p)
+    p.click('#retry')
+    expect(p.locator('#warningText')).to_contain_text('Gli invii sono in pausa')
     p.click('#history')
     p.click('#write')
     p.wait_for_selector('#composer:visible')

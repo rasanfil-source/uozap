@@ -1,4 +1,6 @@
-# Ritmo · WA Scheduler 2
+# Ritmo · WA Scheduler 2 sul server locale
+
+Per Netlify e la PWA segui la [guida cloud](../deployment/netlify-probe/README.md). Firestore e il ciclo locale ogni 30 secondi riguardano il worker autonomo. Non avviarlo sul foglio già affidato al cloud.
 
 Programma messaggi WhatsApp dal tuo numero attraverso un foglio Google. Un worker Node.js mantiene l'abbinamento Baileys e lavora in sequenza. Puoi usare solo il foglio, oppure la dashboard privata **Ritmo** inclusa nel progetto.
 
@@ -30,11 +32,12 @@ Il programma crea le schede `Messaggi`, `Rubrica`, `Gruppi` se mancano. Le colon
 | D | Stato, compilato dal worker |
 | E | Esito, compilato dal worker |
 | F | ID, compilato dal worker; lascialo vuoto nelle nuove righe |
-| G | Azione: una tua decisione su un esito incerto |
+| G | Azione per decidere su un esito incerto |
+| H | Sondaggio JSON, riservata al programma. L’intestazione può essere aggiunta al primo sondaggio. Lasciala vuota per i testi |
 
 Per 5–6 messaggi allo stesso gruppo inserisci altrettante righe con la stessa data/ora: partono nell'ordine delle righe, con una pausa configurata di 3–8 secondi fra gli invii. Le richieste di rete possono aggiungere tempo. Il controllo ogni 30 secondi significa che la precisione non è al secondo.
 
-In B puoi scrivere un nome della Rubrica, un numero con `+` o `00`, il nome esatto di un gruppo o un JID esplicito. Con più destinatari ognuno riceve un invio separato. Gli alias che risolvono allo stesso JID vengono deduplicati. Un messaggio a un gruppo è un invio al gruppo, non un invio per membro.
+In B «Me stesso» indica l’account collegato e prevale sulla Rubrica. Puoi anche scrivere un nome della Rubrica, un numero con `+` o `00`, il nome esatto di un gruppo o un JID esplicito. Con più destinatari ognuno riceve un invio separato. Gli alias che risolvono allo stesso JID vengono deduplicati. Un messaggio a un gruppo è un invio al gruppo, non un invio per membro.
 
 **Formatta B, C, F, G e i numeri della Rubrica come testo normale** in Google Sheets: preserva `+`, zeri iniziali e testi. Un numero locale senza `+`/`00` riceve `DEFAULT_COUNTRY_CODE` (39). Per numeri internazionali usa sempre `+39…`, `+44…` ecc.
 
@@ -59,7 +62,7 @@ L'assegnazione si trova in `wa_scheduler_owners/<sha256 dell'ID foglio>`. Contie
 
 Il blocco locale usa una transazione SQLite mantenuta aperta: viene rilasciata dal sistema operativo anche dopo un arresto improvviso. Il file `data/worker-lock.sqlite` **non va cancellato**. Conserva `data/` su un disco locale, non su OneDrive, cartelle condivise, NFS o sincronizzazioni concorrenti. L'implementazione usa `node:sqlite`, disponibile senza flag da Node 22.16; Node può mostrare un avviso di funzionalità sperimentale.
 
-Firestore offre quote gratuite; non sono una garanzia contrattuale immutabile. Il polling standard comporta circa 2.880 letture al giorno più le verifiche prima degli invii, entro le quote attualmente documentate di 50.000 letture/giorno. Sheets ha quote al minuto; il volume previsto è ridotto, ma righe errate a migliaia e molte scritture possono consumarle. Il programma applica attese crescenti agli errori transitori di Sheets. Consulta [Firestore](https://firebase.google.com/docs/firestore/quotas) e [Sheets](https://developers.google.com/workspace/sheets/api/limits).
+Firestore offre quote gratuite; non sono una garanzia contrattuale immutabile. Il polling standard comporta circa 2.880 letture al giorno più le verifiche prima degli invii, da confrontare con le quote effettive del progetto. Sheets ha quote al minuto; il volume previsto è ridotto, ma righe errate a migliaia e molte scritture possono consumarle. Il programma applica attese crescenti agli errori transitori di Sheets. Consulta [Firestore](https://firebase.google.com/docs/firestore/quotas) e [Sheets](https://developers.google.com/workspace/sheets/api/limits).
 
 ## 4. Installazione e primo DRY_RUN
 
@@ -112,7 +115,7 @@ Esempio: Mario ricevuto, Anna incerta, Luca non tentato. Controlla la chat di An
 - **Sì, è arrivato ad Anna:** registra Anna come ricevuta e prosegue soltanto con Luca.
 - **Non è arrivato: autorizzo un nuovo tentativo:** ritenta Anna e poi Luca; Mario viene saltato.
 
-Dal foglio scrivi in G il comando con il codice visualizzato in Esito, per esempio `RICEVUTO a1b2c3d4` oppure `NON RICEVUTO a1b2c3d4`. Ogni comando vale soltanto per l'attuale destinatario incerto. Codici vecchi e cambi del solo Stato non autorizzano invii. La decisione resta nel registro, l'azione viene cancellata dal foglio e apre una nuova finestra di ritardo di due ore per i destinatari rimasti.
+Dal foglio scrivi in G il comando con il codice visualizzato in Esito, per esempio `RICEVUTO a1b2c3d4` oppure `NON RICEVUTO a1b2c3d4`. Ogni comando vale soltanto per l'attuale destinatario incerto. Codici vecchi e cambi del solo Stato non autorizzano invii. La decisione resta nel registro, l'azione viene cancellata dal foglio e apre una nuova finestra di ritardo per i destinatari rimasti (due ore di default in locale, tre in cloud).
 
 **Limite inevitabile:** un timeout non può distinguere un messaggio fallito da uno accettato con conferma persa. Anche l'assenza momentanea nella chat non esclude un arrivo ritardato. Aspetta e verifica prima di autorizzare `NON RICEVUTO`; nessun programma può offrire esattamente un invio con certezza assoluta su questo protocollo.
 
@@ -132,7 +135,9 @@ Gli invii interrotti da versioni precedenti senza un destinatario/JID recuperabi
 | BLOCCATO | Contenuto/destinatari/data cambiati dopo la prenotazione o firma non più valida |
 | SOSPESO | Stato non elaborato: utile per mettere da parte una riga prima che sia in invio |
 
-Una riga incompleta riceve un avviso in Esito; il suo stato resta invariato. Un ID duplicato blocca entrambe le copie: cancella Stato, Esito, ID e Azione **solo nella copia che intendi inviare**. Non vengono rigenerati ID di righe già gestite, perché un riordino potrebbe identificare erroneamente l'originale come copia.
+Il limite locale è configurabile con `MAX_LATE_MINUTES` (120 per impostazione predefinita). Nel cloud la finestra standard è invece di 180 minuti. La ripresa dopo una pausa tecnica non sposta la scadenza.
+
+Una riga incompleta riceve un avviso in Esito e conserva il suo stato. Un ID duplicato blocca entrambe le copie: cancella Stato, Esito, ID e Azione **solo nella copia che intendi inviare**. Non vengono rigenerati ID di righe già gestite, perché un riordino potrebbe identificare erroneamente l'originale come copia.
 
 Per un nuovo invio voluto, crea una nuova riga con data futura e F/G vuote. Cambiare testo, destinatari o data di un ID già prenotato viene bloccato: lo storico del vecchio invio conserva il suo significato. Per ritentare un `PARZIALE`/`ERRORE` certo metti `DA INVIARE`, mantenendo gli stessi dati, entro la finestra di ritardo. Se è scaduta, crea nuove righe solo per i mancanti.
 

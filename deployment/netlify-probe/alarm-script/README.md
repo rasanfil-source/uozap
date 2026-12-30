@@ -2,7 +2,13 @@
 
 Il motore usa Europe/Rome. Con la sveglia attiva, Google richiama Ritmo al prossimo orario utile. Netlify controlla la coda ogni **30 minuti** anche se la sveglia salta. Durante la configurazione resta attivo il timer al minuto. Il pannello aperto aggiorna la visualizzazione in modo indipendente.
 
-Il limite cloud è **tre ore** dal momento previsto, oppure dalla ripresa autorizzata per un invio interrotto. Il file [timing.mjs](../timing.mjs) coordina i due parametri e garantisce una finestra di almeno tre intervalli di controllo. Una notifica può arrivare in ritardo e un guasto prolungato può comunque impedire la consegna.
+Il limite cloud è **tre ore** dal momento previsto, oppure dalla decisione esplicita sul destinatario incerto. Una pausa o un riavvio non azzerano il ritardo. Il file [timing.mjs](../timing.mjs) coordina i due parametri e garantisce una finestra di almeno tre intervalli di controllo. Una notifica può arrivare in ritardo e un guasto prolungato può comunque impedire la consegna.
+
+## Verificare un’installazione esistente
+
+Controlla in Apps Script i due trigger di `modificaRitmo` (modifica e cambiamento strutturale). Il trigger temporale `svegliaRitmo` viene ricreato per il prossimo controllo e può mancare quando non ci sono lavori o il motore è in pausa. Non creare un timer fisso aggiuntivo. I salvataggi della PWA chiedono il ricalcolo via `doPost`. A ogni controllo di sicurezza il motore chiede un ricalcolo e, in assenza di conferma, controlla direttamente la coda.
+
+Per un normale aggiornamento Netlify con sveglia verificata conserva URL, chiave e pianificazione e vai al punto 7. Non ricreare l’app web. Se il piano richiede tutti gli ambiti, limita le variabili alla produzione del solo motore e considera che anche la build può leggerle. La chiave della sveglia non serve al pannello. Il punto di accesso pubblico può ricevere richieste che consumano quota anche se la firma è rifiutata.
 
 ## Collegare Google
 
@@ -12,7 +18,7 @@ Il limite cloud è **tre ore** dal momento previsto, oppure dalla ripresa autori
 4. Su Netlify imposta la stessa RITMO_ALARM_KEY come segreto di produzione per le funzioni del motore. Ridistribuisci Engine senza -AlarmReady. Esegui installaRitmo come proprietario, autorizzando gestione dei trigger, foglio, chiamate al motore, lettura del tuo indirizzo e invio degli avvisi.
 5. In Apps Script scegli una nuova distribuzione di tipo App web. Esegui come proprietario e consenti le richieste senza login per la chiamata firmata. Solo un ricalcolo firmato dal motore è accettato. Imposta RITMO_ALARM_URL sul motore con l’URL della distribuzione che termina in /exec. Ridistribuisci Engine senza -AlarmReady.
 6. Verifica in simulazione che una riga futura, un cambio di orario e una cancellazione aggiornino la sveglia. Controlla in Esecuzioni le chiamate doPost e svegliaRitmo e verifica lo stato SIMULATO. Per provare l’email usa una riga di prova con orario passato da oltre tre ore, solo in simulazione. Controlla che l’avviso arrivi una sola volta e non contenga dati del messaggio.
-7. Dopo queste verifiche usa deployment/deploy-ritmo.ps1 -Target Engine -AlarmReady -Production a ogni pubblicazione del motore. Verifica su Netlify che clock abbia la pianificazione */30 * * * *. Senza -AlarmReady resta il timer al minuto. Per il ripristino rimuovi RITMO_ALARM_URL e ridistribuisci senza -AlarmReady. Per disattivare del tutto lo script rimuovi anche i relativi trigger e la distribuzione web.
+7. Dopo queste verifiche usa deployment/deploy-ritmo.ps1 -Target Engine -AlarmReady -Production a ogni pubblicazione del motore. Verifica su Netlify che clock abbia la pianificazione `*/30 * * * *`. Senza -AlarmReady resta il timer al minuto. Per il ripristino rimuovi RITMO_ALARM_URL e ridistribuisci senza -AlarmReady. Per disattivare del tutto lo script rimuovi anche i relativi trigger e la distribuzione web.
 
 ## Cosa viene segnalato
 

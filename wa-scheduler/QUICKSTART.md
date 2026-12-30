@@ -1,4 +1,6 @@
-# Parti da qui
+# Avvio rapido del worker locale
+
+Se usi la PWA Netlify, passa alla [guida cloud](../deployment/netlify-probe/README.md). Non avviare un secondo motore sullo stesso foglio.
 
 ## Guarda l'interfaccia, senza configurare nulla
 
@@ -27,6 +29,6 @@ Conserva `data/`, `.env` e `secrets/`. Il README spiega aggiornamento, backup, m
 
 ## Controllo della configurazione
 
-`npm run preflight` verifica localmente quali dati mancano, senza collegare Google o WhatsApp. Non stampa la chiave privata. La verifica dei permessi dei servizi richiede poi una prova collegata.
+Dopo aver creato `.env`, `npm run preflight` verifica localmente quali dati mancano, senza collegare Google o WhatsApp. Non stampa la chiave privata. La verifica dei permessi dei servizi richiede poi una prova collegata.
 
 Se il codice è in OneDrive, imposta `DATA_DIR` e `GOOGLE_KEY_FILE` verso cartelle locali fuori dalla sincronizzazione, per esempio `AppData/Local/Ritmo/data` e `AppData/Local/Ritmo/secrets/service-account.json` su Windows. La cartella dei sorgenti può restare sincronizzata; sessione, blocco e chiave devono essere locali.
