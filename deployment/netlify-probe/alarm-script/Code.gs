@@ -13,6 +13,7 @@ function doPost(event) {
     return ContentService.createTextOutput('denied');
   if (!/^\d{13}$/.test(data.stamp) || Math.abs(Date.now()-Number(data.stamp))>90000 ||
       data.signature !== mac_('refresh:'+data.stamp)) return ContentService.createTextOutput('denied');
+  console.info('Ritmo GAS: richiesta del motore');
   sincronizza_();
   return ContentService.createTextOutput('ok');
 }
@@ -30,16 +31,58 @@ function installaRitmo() {
 function modificaRitmo(e) {
   if (e.range && e.range.getSheet().getName()!=='Messaggi') return;
   if (e.changeType && !['INSERT_ROW','REMOVE_ROW','OTHER','REMOVE_GRID','INSERT_GRID'].includes(e.changeType)) return;
+  console.info('Ritmo GAS: modifica del foglio');
   sincronizza_();
 }
-function svegliaRitmo(){ sincronizza_(); }
-function imposta_(when) {
-  const old = ScriptApp.getProjectTriggers().filter(t=>t.getHandlerFunction()==='svegliaRitmo');
-  if (when) ScriptApp.newTrigger('svegliaRitmo').timeBased()
-    .at(new Date(Math.max(Date.now()+5000,when))).create();
-  old.forEach(t=>ScriptApp.deleteTrigger(t));
+function svegliaRitmo(e){
+  console.info('Ritmo GAS: sveglia temporale');
+  sincronizza_(e && e.triggerUid);
 }
-function sincronizza_() {
+
+// Only called under the script lock. The timestamp is meaningful only if
+// the matching trigger still exists and is not the one currently firing.
+function imposta_(when, recovery, fired) {
+  const props=PropertiesService.getScriptProperties();
+  const key='RITMO_NEXT_TRIGGER';
+  const old=ScriptApp.getProjectTriggers().filter(t=>t.getHandlerFunction()==='svegliaRitmo');
+  const raw=props.getProperty(key);
+  let saved;
+  try { saved=JSON.parse(raw || 'null'); } catch (_) { saved=null; }
+  const id=t=>String(t.getUniqueId());
+  const current=saved && old.find(t=>id(t)===saved.id && id(t)!==String(fired));
+  const now=Date.now();
+  function remove(t){
+    try { ScriptApp.deleteTrigger(t); }
+    catch (_) { console.warn('Ritmo GAS: rimozione trigger da riprovare'); }
+  }
+  if (!when) {
+    old.forEach(remove);
+    if(raw)props.deleteProperty(key);
+    return;
+  }
+  const reusable=current && Number.isSafeInteger(saved.at) && saved.at>now &&
+    (saved.at===when || (recovery && saved.at<when));
+  if (!reusable) {
+    const at=Math.max(now+5000,when);
+    // Create first: a quota error must never erase the last working alarm.
+    const trigger=ScriptApp.newTrigger('svegliaRitmo').timeBased().at(new Date(at)).create();
+    try { props.setProperty(key,JSON.stringify({id:id(trigger),at})); }
+    catch (error) {
+      // Do not leak a new trigger on every failed property write. If there
+      // is no previous alarm left, keep this one as a last resort.
+      if(old.some(t=>id(t)!==String(fired) && (t!==current || saved.at>now)))remove(trigger);
+      throw error;
+    }
+  }
+  for(const t of old){
+    if(reusable && t===current)continue;
+    // On migration the old trigger has no known time. Until a successful
+    // synchronization it might be earlier than the recovery attempt.
+    if(recovery && t!==current && id(t)!==String(fired))continue;
+    remove(t);
+  }
+}
+function sincronizza_(fired) {
   const lock=LockService.getScriptLock();
   lock.waitLock(25000);
   try {
@@ -50,18 +93,18 @@ function sincronizza_() {
       headers:{'x-ritmo-time':stamp,'x-ritmo-signature':mac_(['POST',path,stamp,''].join('\n'))}});
     const {next, alerts}=JSON.parse(result.getContentText());
     if (!Number.isSafeInteger(next) || next<0) throw Error('Risposta sveglia non valida');
-    imposta_(next);
+    imposta_(next,false,fired);
     if (alerts) {
       try { avvisa_(alerts); }
       catch {
         // Keep any earlier alarm. A failed notification is still pending.
         const retry=Date.now()+5*60000;
-        if(!next || retry<next) imposta_(retry);
+        if(!next || retry<next) imposta_(retry,true,fired);
         console.warn('Ritmo: avviso email da riprovare');
       }
     }
   } catch (error) {
-    imposta_(Date.now()+5*60000);
+    imposta_(Date.now()+5*60000,true,fired);
     try { avvisa_({events:[{id:'offline',status:'MOTORE IRRAGGIUNGIBILE'}],complete:false}); }
     catch { console.warn('Ritmo: avviso di connessione da riprovare'); }
     throw error;

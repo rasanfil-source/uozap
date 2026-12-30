@@ -75,6 +75,8 @@ Su Windows con PowerShell, Node 22 e CLI Netlify autenticata, verifica `deployme
 ./deployment/deploy-ritmo.ps1 -Target Panel -Production
 ```
 
+La cadenza normale di `clock` è ogni 30 minuti anche senza `-AlarmReady`. Il timer al minuto richiede `-MinuteFallback` esplicito, solo sul motore. Per aggiornare GAS segui la [procedura della sveglia](alarm-script/README.md). Il deploy Netlify non aggiorna Apps Script.
+
 Per una versione del solo frontend basta il pannello. Controlla lo stato delle funzioni, la cadenza di `clock`, l’apertura di `/` e `/app/` e la modalità prima della prova. In caso di errore mantieni la pausa e ripristina la versione funzionante del sito interessato. Un ripristino del codice non annulla scritture su Fogli o invii già avvenuti.
 
 Gli strumenti amministrativi che importano `netlify-admin.mjs` richiedono `NETLIFY_CLI_ROOT` impostato sulla cartella del pacchetto netlify-cli. Dipendono dalla versione della CLI. `engine-access.mjs` modifica la configurazione solo con `--apply`. `prepare-engine.mjs` serve alla prima configurazione con valori leggibili e richiede `RITMO_TEAM_SLUG` e `RITMO_ENGINE_NAME` per creare un sito. `migrate-engine.mjs` richiede l’archivio originale in `RITMO_SESSION_STORE` e blocca il vecchio worker durante la migrazione. Non servono per un aggiornamento ordinario.

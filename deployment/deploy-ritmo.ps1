@@ -1,5 +1,6 @@
-param([Parameter(Mandatory)][ValidateSet('Engine','Panel')][string]$Target,[switch]$Production,[switch]$AlarmReady)
+param([Parameter(Mandatory)][ValidateSet('Engine','Panel')][string]$Target,[switch]$Production,[switch]$AlarmReady,[switch]$MinuteFallback)
 $ErrorActionPreference='Stop'
+if ($MinuteFallback -and ($AlarmReady -or $Target -ne 'Engine')) { throw 'MinuteFallback richiede Engine senza AlarmReady.' }
 $project=Join-Path $PSScriptRoot 'netlify-probe'
 $config=Join-Path $project 'netlify.toml'
 $original=[System.IO.File]::ReadAllText($config)
@@ -27,13 +28,13 @@ try {
     } finally { Pop-Location }
   }
   if($Target -eq 'Engine') {
-    # Until Apps Script is verified, keep the old cadence as a fallback.
-    if($AlarmReady){
-      $policy=Join-Path $project 'timing.mjs'
-      $cron=& $node --input-type=module -e "import {pathToFileURL} from 'node:url'; console.log((await import(pathToFileURL(process.argv[1]))).safetyCron)" $policy
-      if($LASTEXITCODE -ne 0 -or $cron -notmatch '^\*/[1-9][0-9]? \* \* \* \*$'){throw 'Intervallo di sicurezza non valido'}
-      if(!$clock.Contains("schedule:'* * * * *'")){throw 'Configurazione timer inattesa'}
-      [System.IO.File]::WriteAllText($clockPath,$clock.Replace('* * * * *',$cron))
+    # AlarmReady remains accepted for existing scripts. Only an explicit
+    # emergency override may replace the normal 30-minute schedule.
+    $policy=Join-Path $project 'timing.mjs'
+    $cron=& $node --input-type=module -e "import {pathToFileURL} from 'node:url'; console.log((await import(pathToFileURL(process.argv[1]))).safetyCron)" $policy
+    if($LASTEXITCODE -ne 0 -or $cron -ne '*/30 * * * *' -or !$clock.Contains("schedule:'$cron'")){throw 'Configurazione timer inattesa'}
+    if($MinuteFallback){
+      [System.IO.File]::WriteAllText($clockPath,$clock.Replace("schedule:'$cron'","schedule:'* * * * *'"))
     }
     $siteId=(Get-Content -Raw (Join-Path $PSScriptRoot 'engine.json') | ConvertFrom-Json).id
     [System.IO.File]::WriteAllText($config,[System.IO.File]::ReadAllText((Join-Path $project 'netlify.engine.toml')))
@@ -54,7 +55,7 @@ try {
   & $cli @arguments
   if($LASTEXITCODE -ne 0){throw "Deployment failed: $LASTEXITCODE"}
 } finally {
-  if ($Target -eq 'Engine' -and $AlarmReady) { [System.IO.File]::WriteAllText($clockPath,$clock) }
+  if ($Target -eq 'Engine' -and $MinuteFallback) { [System.IO.File]::WriteAllText($clockPath,$clock) }
   if ($entered) { Pop-Location }
   [System.IO.File]::WriteAllText($config,$original)
 }

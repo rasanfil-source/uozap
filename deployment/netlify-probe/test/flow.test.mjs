@@ -72,6 +72,7 @@ function spreadsheet(t,rows,fail,writes){
 function gas(wake,mail){
   const props=new Map(Object.entries(process.env).filter(([k])=>['RITMO_ALARM_KEY','RITMO_ENGINE_URL'].includes(k)));
   const alarms=new Set();
+  let seq=0;
   const api={Date,console,
     PropertiesService:{getScriptProperties:()=>({getProperty:k=>props.get(k),setProperty:(k,v)=>props.set(k,v),deleteProperty:k=>props.delete(k)})},
     LockService:{getScriptLock:()=>({waitLock(){},releaseLock(){}})},
@@ -86,11 +87,17 @@ function gas(wake,mail){
       return {getContentText:()=>text};
     }},
     ScriptApp:{getProjectTriggers:()=>[...alarms],deleteTrigger:t=>alarms.delete(t),
-      newTrigger:name=>({timeBased:()=>({at:d=>({create:()=>alarms.add({getHandlerFunction:()=>name,time:+d})})})})}
+      newTrigger:name=>({timeBased:()=>({at:d=>({create:()=>{
+        const uid=String(++seq);
+        const trigger={getUniqueId:()=>uid,getHandlerFunction:()=>name,time:+d};
+        alarms.add(trigger);
+        return trigger;
+      }})})})}
   };
   const script=readFileSync(new URL('../alarm-script/Code.gs',import.meta.url),'utf8')
     .replace(/function (doPost|svegliaRitmo|sincronizza_|modificaRitmo|installaRitmo)\(/g,'async function $1(')
     .replaceAll('sincronizza_();','await sincronizza_();')
+    .replace('sincronizza_(e && e.triggerUid);','await sincronizza_(e && e.triggerUid);')
     .replace('=UrlFetchApp.fetch','=await UrlFetchApp.fetch');
   vm.runInNewContext(script,api);
   return {...api,next(){assert.ok(alarms.size<=1);return [...alarms][0]?.time??0}};
@@ -140,6 +147,11 @@ test('PWA → pannello → sveglia GAS → coda → Fogli → WhatsApp simulato 
     if(url==='https://oauth2.googleapis.com/token')return Response.json({access_token:'test',expires_in:3600});
     if(String(url).startsWith('https://sheets.googleapis.com/v4/spreadsheets/mock/values/'))
       return Response.json({values:rows});
+    if(url===env.RITMO_ALARM_URL && fail.timeout){
+      fail.latePost=opt.body;
+      opt.signal.throwIfAborted();
+      throw Error('deadline missing');
+    }
     if(url===env.RITMO_ALARM_URL && fail.slow)return new Promise(resolve=>{fail.release=()=>resolve(new Response('ok'))});
     if(url===env.RITMO_ALARM_URL && fail.alarm)return new Response('denied');
     if(url===env.RITMO_ALARM_URL)return new Response(await alarm.doPost({postData:{contents:opt.body}}));
@@ -379,6 +391,28 @@ test('PWA → pannello → sveglia GAS → coda → Fogli → WhatsApp simulato 
   fail.release();
   assert.equal(jobs.length,0);
   assert.equal(alarm.next(),0);
+
+  // GAS can complete its POST after the watchdog has already taken over.
+  delete fail.slow;
+  now=Date.UTC(2026,11,30,12,51);
+  const timeout=AbortSignal.timeout.bind(AbortSignal);
+  const deadlines=[];
+  t.mock.method(AbortSignal,'timeout',ms=>{
+    deadlines.push(ms);
+    return ms===6000 ? AbortSignal.abort(Error('timeout GAS')) : timeout(ms);
+  });
+  fail.timeout=true;
+  await routes.clock(null,{site});
+  assert.deepEqual(deadlines.slice(0,2),[26000,6000]);
+  assert.equal(jobs.length,1);
+  delete fail.timeout;
+  assert.equal(await alarm.doPost({postData:{contents:fail.latePost}}),'ok');
+  assert.equal(jobs.length,1);
+  const beforeFallback=sent.length;
+  await run();
+  assert.deepEqual(sent.slice(beforeFallback),[['self@test.invalid','sveglia lenta']]);
+  assert.equal(rows.at(-1)[3],'INVIATO');
+  assert.equal(jobs.length,0);
 });
 
 

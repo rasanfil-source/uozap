@@ -2,7 +2,15 @@
 
 ## Collaudo ripetibile senza pubblicare
 
-Linux, Node 22.24.0 e Chromium. Su questa revisione sono passati 119 test del worker e 74 test cloud, senza salti. La verifica Playwright è separata dai 193 test Node.
+Linux, Node 22.24.0 e Chromium. Su questa revisione sono passati 119 test del worker e 82 test cloud, senza salti. La verifica Playwright è separata dai 201 test Node.
+
+### Fase 7 · Sveglia GAS e verifica periodica
+
+Il collaudo locale usa il codice GAS del repository con servizi simulati. Una sveglia prevista tra un minuto rimane invariata dopo 50 modifiche a parità di orario e tre guasti successivi. In un’ora di indisponibilità simulata si riarmano dodici tentativi a intervalli di cinque minuti, senza rinviare la prima scadenza di recupero. Verificati anche la cancellazione, la perdita del trigger, i duplicati, la migrazione da un trigger senza orario memorizzato e gli errori di creazione, scrittura delle proprietà e pulizia.
+
+Nel flusso completo il controllo periodico passa alla lettura diretta dopo un timeout GAS simulato. Una chiamata GAS tardiva sullo stesso lavoro lascia un solo lotto e un solo invio simulato. La prova verifica i limiti impostati e il comportamento della coda, non le latenze reali di Google o Netlify.
+
+La configurazione del motore prevede il controllo ogni 30 minuti. Lo script PowerShell è stato verificato staticamente, senza eseguirlo. I dettagli sul ripristino e sull’aggiornamento separato della distribuzione web sono nella [guida GAS](../deployment/netlify-probe/alarm-script/README.md). Nessuna pubblicazione effettuata.
 
 ### Fase 6 · Prestazioni e riavvii
 
