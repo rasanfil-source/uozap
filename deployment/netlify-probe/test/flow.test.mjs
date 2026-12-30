@@ -266,4 +266,33 @@ test('PWA → pannello → sveglia GAS → coda → Fogli → WhatsApp simulato 
   assert.deepEqual(sent.at(-1),['self@test.invalid','indipendente']);
   assert.equal(sent.length,4);
   assert.equal(alarm.next(),0);
+
+  // The operator has isolated two unrelated overdue rows before a controlled test.
+  // A retry limit belongs to the original mode. Explicitly suspend the failed row as well.
+  rows[7][3]='SOSPESO';
+  await settings(true);
+  rows.push(['2026-12-30 12:36','Me stesso','precedente','SOSPESO','','old-self'],
+    ['2026-12-30 12:40','Contatto demo','precedente','SOSPESO','','old-contact']);
+  const before=structuredClone(rows);
+  await settings(true,true);
+  await send('13:15','prova isolata');
+  assert.equal(alarm.next(),0);
+  await settings(false,true);
+  await wake();
+  assert.equal(rows.at(-1)[3],'SIMULATO');
+  assert.equal(sent.length,4);
+  await settings(true,true);
+  await settings(true,false);
+  await send('13:18','prova personale');
+  assert.equal(alarm.next(),0);
+  await settings(false,false);
+  await wake();
+  await routes.clock(null,{site});
+  assert.equal(rows.at(-1)[3],'INVIATO');
+  assert.deepEqual(sent.slice(4),[['self@test.invalid','prova personale']]);
+  assert.equal(jobs.length,0);
+  await settings(true,false);
+  assert.deepEqual(rows.slice(0,before.length),before);
+  assert.deepEqual((await request()).settings,{paused:true,dryRun:false});
+  assert.equal(alarm.next(),0);
 });

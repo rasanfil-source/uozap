@@ -26,7 +26,7 @@ Il pannello mostra le ultime 40 righe compilate. Per il controllo completo apri 
 
 ## Prova controllata
 
-La modalità vale per l’intera coda. Anche la simulazione può modificare lo stato di righe reali. Parti in pausa, controlla il foglio e isola eventuali righe estranee prima di proseguire. Con un esito in sospeso chiarisci prima cosa è già partito.
+La modalità vale per l’intera coda. Anche la simulazione può modificare lo stato di righe reali. I tentativi esauriti in una modalità non escludono la stessa riga nell’altra. Prima del cambio, a motore fermo, usa `SOSPESO` anche per le righe con prenotazione fallita dopo aver verificato che nulla sia partito. Parti in pausa, controlla il foglio e isola eventuali righe estranee prima di proseguire. Con un esito in sospeso chiarisci prima cosa è già partito.
 
 1. Seleziona **Simulazione**, crea una sola riga futura di prova e riprendi. Verifica che il motore aggiorni la riga fino a `SIMULATO` senza traffico verso il destinatario.
 2. Metti in pausa, verifica il collegamento WhatsApp e ricontrolla la coda. Solo dopo l’autorizzazione all’invio reale seleziona **Invii reali**, crea una nuova riga futura per **Me stesso** e riprendi.

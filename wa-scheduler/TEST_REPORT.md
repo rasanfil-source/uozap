@@ -23,6 +23,8 @@ npm test
 python test/browser-local.py
 ```
 
+Il test di flusso comprende due righe arretrate e una con tentativi esauriti, tutte già impostate su `SOSPESO` in un foglio fittizio. Verifica che la simulazione non le modifichi, che la prova personale produca una sola chiamata al destinatario fittizio e che la pausa venga ripristinata.
+
 Le prove sostituiscono le chiamate ai servizi con risposte controllate. Non dimostrano l’accesso agli account né la ricezione su un telefono. PowerShell non è stato eseguito su Linux. La [prova in produzione](../deployment/netlify-probe/README.md#prova-controllata) usa una coda controllata e va tenuta separata dalle prove automatiche.
 
 ## Archivio · WA Scheduler 2.0.1, solo worker locale
