@@ -1,16 +1,16 @@
 import {refreshAlarm} from '../alarm.mjs';
 import {safetyMinutes} from '../timing.mjs';
-import {migrate,legacy,parseLists,revision,ListError,LIMIT} from '../sheet-lists.mjs';
+import {migrate,availableLegacy,availableLists,revision,ListError,LIMIT} from '../sheet-lists.mjs';
 async function sheetClient(){
   const {GoogleSheet}=await import('../../../wa-scheduler/src/sheet.js');
   return new GoogleSheet({sheetId:process.env.SHEET_ID},{},{credentialsJson:process.env.GOOGLE_SERVICE_ACCOUNT_JSON,sheetsOnly:true}).api.spreadsheets;
 }
 async function contacts(){
   const source=await controls().get('lists',{type:'json'})||{};
-  if(!Number.isInteger(source._sheetId))return legacy(source);
+  if(!Number.isInteger(source._sheetId))return availableLegacy(source);
   const api=await sheetClient();
   const result=await api.values.batchGetByDataFilter({spreadsheetId:process.env.SHEET_ID,requestBody:{valueRenderOption:'FORMULA',dataFilters:[{gridRange:{sheetId:source._sheetId,startColumnIndex:0,endColumnIndex:4}}]}});
-  return parseLists(result.data.valueRanges?.[0]?.valueRange?.values||[]);
+  return availableLists(result.data.valueRanges?.[0]?.valueRange?.values||[]);
 }
 import {snapshot,summary,reset} from '../economy.mjs';
 import { verifyMachine, engineRequest } from '../machine-auth.mjs';
@@ -70,7 +70,7 @@ async function pairingNotice(){
 }
 export default async function(request,context) {
   const started=Date.now();
-  let savedId;
+  let savedId, reconciled=false;
   const raw=request.method==='POST'?await request.text():'';
   if(raw.length>MAX_FORM_BYTES || !verifyMachine(request,raw,process.env.RITMO_MACHINE_KEY)) return new Response(null,{status:404,headers});
   try {
@@ -146,11 +146,25 @@ export default async function(request,context) {
         return new Response(null,{status:400,headers});
       const id = messageId(requestId, {file,poll,simulation});
       if(data.requestId){
-        const claim=await controls().setJSON('drafts/'+requestId,{at:Date.now()},{onlyIfNew:true});
-        if(!claim.modified)throw Object.assign(new ListError('Salvataggio già tentato. Controlla il foglio e verifica la presenza della riga prima di creare una nuova programmazione.'),{code:'DUPLICATE_REQUEST'});
+        const key='drafts/'+requestId;
+        const signature=createHash('sha256').update(JSON.stringify([id,data.date,to,data.text,poll,data.attachment])).digest('hex');
+        const claim=await controls().setJSON(key,{at:Date.now(),signature},{onlyIfNew:true});
+        if(!claim.modified){
+          const prior=await controls().get(key,{type:'json',consistency:'strong'});
+          if(prior?.signature===signature){
+            const {rows}=await sheet.readMessages();
+            const found=rows.filter(row=>row.id===id);
+            if(found.length===1 && found[0].date===data.date && found[0].to===to &&
+               found[0].text===(poll?.name??data.text) && !found[0].pollError &&
+               JSON.stringify(found[0].poll)===JSON.stringify(poll??null)){
+              reconciled=true;
+            }
+          }
+        }
+        if(!claim.modified && !reconciled)throw Object.assign(new ListError('Salvataggio già tentato. Controlla il foglio e verifica la presenza della riga prima di creare una nuova programmazione.'),{code:'DUPLICATE_REQUEST'});
       }
-      if (file) await attachmentStore(store('ritmo-attachments'), await sessionKey()).save(id, file);
-      await sheet.appendMessage({date:data.date,to,text:poll?.name ?? data.text,id,poll});
+      if (!reconciled && file) await attachmentStore(store('ritmo-attachments'), await sessionKey()).save(id, file);
+      if (!reconciled) await sheet.appendMessage({date:data.date,to,text:poll?.name ?? data.text,id,poll});
       savedId=id;
     } else if(data.action==='pair'||data.action==='restore') {
       const r=await engineRequest(context.site.url.replace(/\/$/,''),process.env.RITMO_MACHINE_KEY,'/.netlify/functions/dispatch-background',{action:data.action});
@@ -166,6 +180,6 @@ export default async function(request,context) {
       try{alarmOk=await Promise.race([task,new Promise(resolve=>{timer=setTimeout(()=>resolve(false),remaining)})]);}
       finally{clearTimeout(timer);}
     }
-    return Response.json({ok:true,alarmOk,id:savedId},{headers});
+    return Response.json({ok:true,alarmOk,id:savedId,reconciled},{headers});
   } catch (e) { if(e instanceof ListError)return Response.json({error:e.message,code:e.code},{status:409,headers});return Response.json({error:'Operazione non completata. Controlla lo stato prima di riprovare.'},{status:503,headers}); }
 }

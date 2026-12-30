@@ -84,9 +84,10 @@ export function messages(rows) {
     const [raw,to='',text='',state='',note=''] = row;
     const file=String(row[5]||'').startsWith('file-');
     const poll=String(row[5]||'').startsWith('poll-') || !!row[7];
-    let inconsistent=false;
+    const action=String(row[6]||'').trim();
+    let inconsistent=/^ALLEGATO:/i.test(action) && (!file || action!=='ALLEGATO:'+row[5]);
     if(poll){
-      try{inconsistent=file || JSON.parse(row[7]).name.trim()!==String(text).trim();}
+      try{inconsistent=inconsistent || file || JSON.parse(row[7]).name.trim()!==String(text).trim();}
       catch{inconsistent=true;}
     }
     const when = readTime(raw);

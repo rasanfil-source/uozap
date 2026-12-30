@@ -646,3 +646,60 @@ test('due ID uguali rimangono esclusi senza annotazioni ripetute',async()=>{
   assert.equal(writes,2);
   assert.equal(wa.sent.length,0);
 });
+
+test('limite cloud con numero errato: completa i validi una sola volta',async()=>{
+  const {sched,sheet,wa,cfg}=setup([{...manual,to:'+393331110000; +393331110001; +393331110002'}]);
+  cfg.continueAfterTimeBudget=true;
+  const send=wa.sendText.bind(wa);
+  wa.sendText=async(...args)=>{await send(...args);sched.stopping=true};
+  await sched.tick();
+  sched.stopping=false;
+  wa.sendText=send;
+  await sched.tick();
+  assert.equal(sheet.rows[0].status,'PARZIALE');
+  assert.deepEqual(wa.sent.map(x=>x.jid),['393331110001@s.whatsapp.net','393331110002@s.whatsapp.net']);
+});
+
+for(const recorded of [false,true])test('riavvio dopo trasporto, successo registrato='+recorded,async()=>{
+  const {sched,sheet,wa,state,clock,cfg,dir}=setup([{...manual,to:'Catechisti; +393331110002'}]);
+  const save=state.set.bind(state);
+  state.set=(id,p)=>{
+    if(!p.sent?.Catechisti)return save(id,p);
+    if(recorded)save(id,p);
+    throw Error('arresto');
+  };
+  await assert.rejects(sched.tick(),/arresto/);
+  const restarted=new Scheduler({sheet,wa,cfg,state:new State(path.join(dir,'state.json'),silent),log:silent,now:()=>clock.t});
+  await restarted.tick();
+  await restarted.tick();
+  assert.equal(sheet.rows[0].status,recorded?'INVIATO':'DA VERIFICARE');
+  assert.deepEqual(wa.sent.map(x=>x.jid),recorded?['1203@g.us','393331110002@s.whatsapp.net']:['1203@g.us']);
+});
+
+test('errore locale di scrittura e ID duplicato preservano storico e riga sana',async()=>{
+  const {sched,sheet,wa}=setup([{...manual,status:'INVIATO',note:'storico'},manual,{...manual,id:'bad',text:''},{...manual,id:'ok'}]);
+  sheet.annotate=async(row,note)=>{sheet.rows[row-2].note=note};
+  const update=sheet.update.bind(sheet);
+  sheet.update=async(id,p)=>{if(id==='bad')throw Error('protetta');return update(id,p)};
+  await sched.tick();
+  assert.equal(sheet.rows[0].note,'storico');
+  assert.equal(wa.sent.length,1);
+  assert.equal(sheet.rows[3].status,'INVIATO');
+});
+
+test('copia senza ID con riferimento allegato non parte come testo',async()=>{
+  const {sched,sheet,wa}=setup([{...manual,id:'',action:'ALLEGATO:file-originale'}]);
+  await sched.tick();
+  assert.match(sheet.rows[0].note,/allegato/);
+  assert.equal(wa.sent.length,0);
+});
+
+test('timeout ricerca locale recuperato senza intervento',async()=>{
+  const {sched,wa}=setup([{...manual,to:'+393331110002'}]);
+  const lookup=wa.lookupNumber.bind(wa);
+  wa.lookupNumber=async()=>{throw Error('Timed Out')};
+  await sched.tick();
+  wa.lookupNumber=lookup;
+  await sched.tick();
+  assert.equal(wa.sent.length,1);
+});

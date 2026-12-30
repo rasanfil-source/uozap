@@ -24,6 +24,20 @@ export function parseLists(values){
   }
   return Object.fromEntries([...lists].map(([k,set])=>[k,[...set]]));
 }
+// Exclude every spelling of a conflicting name without changing stored data.
+export function availableLists(values) {
+  const names=new Map(), conflicts=new Set();
+  for(const row of values.slice(1)){
+    const name=String(row[0]??'').trim(),key=name.toLocaleLowerCase('it');
+    if(names.has(key) && names.get(key)!==name)conflicts.add(key);
+    names.set(key,name);
+  }
+  if(conflicts.size)console.warn('Ritmo: liste ambigue escluse',conflicts.size);
+  return parseLists(values.filter((row,i)=>!i || !conflicts.has(String(row[0]??'').trim().toLocaleLowerCase('it'))));
+}
+export function availableLegacy(source){
+  return availableLists([columns,...Object.entries(source).flatMap(([k,arr])=>arr.map(n=>[k,n,'','SI']))]);
+}
 export function legacy(source){
   return parseLists([columns,...Object.entries(source).flatMap(([k,arr])=>arr.map(n=>[k,n,'','SI']))]);
 }

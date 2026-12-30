@@ -34,6 +34,8 @@ export function needsWork(values,now=Date.now(),dryRun) {
     // A future manual live row only needs an alarm. Assign its ID when it becomes due.
     if(!id) return dryRun!==false || (date!==null && date<=now && !!to && !!text);
     const warned=String(v[4]??'').startsWith('⚠ ');
+    const action=String(v[6]??'').trim();
+    if(/^ALLEGATO:/i.test(action) && (!id.startsWith('file-') || action!=='ALLEGATO:'+id))return !warned;
     let poll;
     try { poll=parsePollCell(v[7]); } catch { return !warned; }
     if(!v[0] || date===null || !splitRecipients(to).length || (!text && !id.startsWith('file-'))

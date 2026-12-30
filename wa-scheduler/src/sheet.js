@@ -29,6 +29,7 @@ class SheetBudget {
 
 export class GoogleSheet {
   budget = new SheetBudget();
+  metrics = { reads: 0, writes: 0, retries: 0, errors: 0, elapsedMs: 0 };
   verifiesClaims = true;
   constructor(cfg, log, { credentialsJson, sheetsOnly = false } = {}) {
     this.cfg = cfg;
@@ -51,6 +52,20 @@ export class GoogleSheet {
     this.projectId = cfg.googleProjectId || credentials.project_id;
     this.api = sheets({ version: 'v4', auth: client, timeout: 20000, retry: false });
     this.id = cfg.sheetId;
+    // Count actual calls, excluding throttle waits. Never log request data.
+    for (const resource of [this.api.spreadsheets, this.api.spreadsheets?.values]) {
+      for (const method of ['get','batchGetByDataFilter','batchUpdate','batchUpdateByDataFilter','clear','update','append']) {
+        if (typeof resource?.[method] !== 'function') continue;
+        const call = resource[method].bind(resource);
+        resource[method] = async (...args) => {
+          const start = Date.now();
+          this.metrics[method === 'get' || method === 'batchGetByDataFilter' ? 'reads' : 'writes']++;
+          try { return await call(...args); }
+          catch (error) { this.metrics.errors++; throw error; }
+          finally { this.metrics.elapsedMs += Date.now() - start; }
+        };
+      }
+    }
   }
 
   async #retry(fn, what, kind = 'read') {
@@ -64,6 +79,7 @@ export class GoogleSheet {
         const code = e?.code ?? e?.response?.status;
         const transient = code === 429 || (typeof code === 'number' && code >= 500) || e?.code === 'ECONNRESET' || e?.code === 'ETIMEDOUT';
         if (!transient || attempt === 3) break;
+        this.metrics.retries++;
         await this.budget.wait(code === 429 ? 60000 : 1500 * 2 ** attempt);
       }
     }
@@ -271,7 +287,8 @@ export class GoogleSheet {
   async request(options) { return (await this.authClient.getClient()).request(options); }
 
   async annotate(row, note, id) {
-    return this.#writeRow(row, v => String(v[5] ?? '').trim() === id, [null,null,null,null,note]);
+    return this.#writeRow(row, v => String(v[5] ?? '').trim() === id &&
+      ['', 'DA INVIARE'].includes(String(v[3] ?? '').trim().toUpperCase()), [null,null,null,null,note]);
   }
 
   async #ensurePollColumn() {
@@ -297,7 +314,7 @@ export class GoogleSheet {
       await this.api.spreadsheets.values.append({ spreadsheetId: this.id, range: `${t}!A:H`, valueInputOption: 'RAW', insertDataOption: 'INSERT_ROWS', requestBody: { values: [[date, to, safePoll.name, '', '', id, '', JSON.stringify(safePoll)]] } });
     } else {
       await this.budget.take('write');
-      await this.api.spreadsheets.values.append({ spreadsheetId: this.id, range: `${t}!A:G`, valueInputOption: 'RAW', insertDataOption: 'INSERT_ROWS', requestBody: { values: [[date, to, text, '', '', id, '']] } });
+      await this.api.spreadsheets.values.append({ spreadsheetId: this.id, range: `${t}!A:G`, valueInputOption: 'RAW', insertDataOption: 'INSERT_ROWS', requestBody: { values: [[date, to, text, '', '', id, id?.startsWith('file-') ? 'ALLEGATO:' + id : '']] } });
     }
   }
 

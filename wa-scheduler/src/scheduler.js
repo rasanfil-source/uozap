@@ -9,6 +9,8 @@ const transientLookup = e => ['ETIMEDOUT','ECONNRESET','EAI_AGAIN','ENETUNREACH'
   || /\b(?:timed? out|timeout)\b/i.test(e.message);
 const PENDING = new Set(['', 'DA INVIARE']);
 const statusOf = r => String(r.status ?? '').trim().toUpperCase();
+const wrongFile = r => /^ALLEGATO:/i.test(r.action || '') &&
+  (!r.id.startsWith('file-') || r.action !== 'ALLEGATO:' + r.id);
 const blank = r => !r.date && !r.to.trim() && !r.text.trim();
 export const fingerprint = (r, timezone) => crypto.createHash('sha256').update(JSON.stringify([
   parseSheetDate(r.date, timezone), splitRecipients(r.to), r.text, r.poll || null,
@@ -37,6 +39,19 @@ export class Scheduler {
     } finally { this.running = false; }
   }
 
+  // Only sheet operations on a single row are isolated. Journal and lease
+  // failures must still abort the entire tick.
+  async #rowWrite(operation) {
+    try { return await operation(); }
+    catch (error) {
+      const status = error.httpStatus ?? error.response?.status ?? error.code;
+      if (error.fatal || status === 401 || status === 429 || status >= 500) throw error;
+      this.writeFailed = true;
+      this.log.warn('Scrittura riga fallita. Proseguo con le altre righe.');
+      return false;
+    }
+  }
+
   async #tick() {
     await this.guard.assert();
     const { rows } = await this.sheet.readMessages();
@@ -49,15 +64,18 @@ export class Scheduler {
       r.batchRow = r.row; // The cloud batch selected this row before it had an ID.
       r.id = messageId(crypto.randomUUID(), { simulation: this.cfg.dryRun });
     }
-    await this.sheet.setIds(fresh);
+    for (const row of fresh) {
+      if (await this.#rowWrite(() => this.sheet.setIds([row])) === false) row.id = '';
+    }
 
     const usable = [];
     for (const r of selected) {
       if (this.stopping) { this.cfg.eligible?.defer?.(r); continue; }
       if (blank(r) || !r.id) continue;
       if (counts.get(r.id) > 1) {
-        const note = '⚠ ID duplicato: cancella Stato, Esito, ID e Azione solo nella COPIA da inviare.';
-        if (r.note !== note) await this.sheet.annotate?.(r.row, note, r.id);
+        const note = '⚠ ID duplicato: verifica la copia. Per gli allegati crea un nuovo messaggio con il file.';
+        if (PENDING.has(statusOf(r)) && r.note !== note)
+          await this.#rowWrite(() => this.sheet.annotate?.(r.row, note, r.id));
         this.log.warn(`ID duplicato ${r.id}: nessuna delle copie viene inviata.`);
         continue;
       }
@@ -80,6 +98,7 @@ export class Scheduler {
       if (!r.date) problem = 'manca data e ora';
       else if (when === null) problem = 'data/ora non valida o inesistente nel fuso (gg/mm/aaaa hh:mm)';
       else if (!splitRecipients(r.to).length) problem = 'manca il destinatario';
+      else if (wrongFile(r)) problem = 'Copia senza allegato valido. Crea un nuovo messaggio e carica il file.';
       else if (r.pollError) problem = r.pollError;
       else if (r.id.startsWith('poll-') && !r.poll) problem = 'mancano le opzioni del sondaggio nella colonna H';
       else if (!r.text.trim() && !r.id.startsWith('file-')) problem = 'manca il testo';
@@ -121,7 +140,7 @@ export class Scheduler {
 
   async #note(r, note) {
     if (r.note === note) return;
-    if (await this.sheet.update(r.id, { note })) r.note = note;
+    if (await this.#rowWrite(() => this.sheet.update(r.id, { note }, r))) r.note = note;
   }
 
   async #recover(r) {
@@ -155,10 +174,12 @@ export class Scheduler {
       }
     }
     if (st?.resumePending) {
+      if (wrongFile(r)) return false;
+      const action = r.id.startsWith('file-') ? 'ALLEGATO:' + r.id : '';
       const note = 'Ripresa in corso per i soli destinatari mancanti.';
-      if (!(await this.sheet.update(r.id, { status: 'DA INVIARE', note, action: '' }, r))) return false;
+      if (!(await this.#rowWrite(() => this.sheet.update(r.id, { status: 'DA INVIARE', note, action }, r)))) return false;
       await this.state.set(r.id, { resumePending: false });
-      r.status = 'DA INVIARE'; r.action = ''; r.note = note; return;
+      r.status = 'DA INVIARE'; r.action = action; r.note = note; return;
     }
     if (statusOf(r) !== 'IN INVIO') return;
     if (st?.reservation && !st.inflight && !st.finalStatus) {
@@ -170,7 +191,7 @@ export class Scheduler {
         return false;
       }
       const note = 'Prenotazione interrotta prima dell’invio. Ripresa dei soli mancanti.';
-      if (!await this.sheet.update(r.id, { status: 'DA INVIARE', note }, r)) return false;
+      if (!await this.#rowWrite(() => this.sheet.update(r.id, { status: 'DA INVIARE', note }, r))) return false;
       r.status = 'DA INVIARE'; r.note = note;
       return;
     }
@@ -216,16 +237,17 @@ export class Scheduler {
     }
     if (expiredOnly || this.stopping) return;
     const token = `in corso · ${this.cfg.dryRun ? 'prova' : 'live'} · ${this.instanceId} · ${this.now()}`;
+    const reservation = { token, dryRun: this.cfg.dryRun };
     const sent = Object.assign(Object.create(null), prev.sent);
     const jids = Object.fromEntries(Object.entries(prev.jids || {}).filter(([, rec]) => sent[rec]));
     const labels = Object.assign(Object.create(null), prev.labels);
     try {
       // GoogleSheet.update already verifies the ID and the bound row before writing.
       const latest = this.sheet.verifiesClaims ? r : await this.sheet.get(r.id);
-      if (!latest || !PENDING.has(statusOf(latest)) ||
+      if (!latest || wrongFile(latest) || !PENDING.has(statusOf(latest)) ||
           (latest.text !== undefined && fingerprint(latest, tz) !== fp)) return false;
       await this.state.set(r.id, { version: 3, fingerprint: fp, claimedAt: this.now(), sent, jids, labels,
-        reservation: { token, dryRun: this.cfg.dryRun },
+        reservation,
         inflight: null, inflightJid: null, finalStatus: null, finalNote: null });
       if (!(await this.sheet.update(r.id, { status: 'IN INVIO', note: token }, r))) throw Error('Riga non aggiornata');
       if (!(await this.#claimValid(r, token))) throw Error('Prenotazione non confermata');
@@ -248,11 +270,12 @@ export class Scheduler {
         return;
       }
     }
+    let retryLookup = false;
     let retrySafe = false;
     let uncertain = false;
     for (const rec of r.recipients) {
       if (sent[rec]) continue;
-      if (this.stopping && this.cfg.continueAfterTimeBudget && !uncertain && !Object.keys(failed).length) {
+      if (this.stopping && this.cfg.continueAfterTimeBudget && !uncertain) {
         this.cfg.eligible?.defer?.(r);
         await this.state.set(r.id, { resumePending: true });
         return;
@@ -267,13 +290,13 @@ export class Scheduler {
         if (!(await this.wa.waitReady(30_000))) throw Object.assign(new Error('WhatsApp non collegato'), { definitelyNotSent: true });
       } catch (e) {
         if (e.fatal) throw e;
-        if (e.definitelyNotSent || transientLookup(e)) retrySafe = true;
+        if (e.definitelyNotSent || transientLookup(e)) retryLookup = true;
         failed[rec] = e.message;
         continue;
       }
       if (this.sentInTick) await this.sleep(this.rand(this.cfg.delayMinMs, this.cfg.delayMaxMs));
       if (this.stopping) {
-        if (this.cfg.continueAfterTimeBudget && !Object.keys(failed).length) {
+        if (this.cfg.continueAfterTimeBudget) {
           this.cfg.eligible?.defer?.(r);
           await this.state.set(r.id, { resumePending: true });
           return;
@@ -309,7 +332,7 @@ export class Scheduler {
         if (!allowed) return;
       }
       if (this.now() - dueSince > this.cfg.maxLateMs) {
-        await this.state.set(r.id, { inflight: null, inflightJid: null, decisionCode: null });
+        await this.state.set(r.id, { reservation, inflight: null, inflightJid: null, decisionCode: null });
         await this.#finish(r, 'SCADUTO', 'Limite di ritardo superato. Già inviato a: ' + (Object.keys(sent).join('; ') || 'nessuno') + '. Verifica i mancanti prima di riprogrammare.');
         return;
       }
@@ -321,7 +344,7 @@ export class Scheduler {
         if (e.definitelyNotSent === true) {
           retrySafe = true;
           failed[rec] = e.message;
-          await this.state.set(r.id, { inflight: null, inflightJid: null, decisionCode: null });
+          await this.state.set(r.id, { reservation, inflight: null, inflightJid: null, decisionCode: null });
         } else {
           uncertain = true;
           await this.state.set(r.id, { finalStatus: 'DA VERIFICARE' });
@@ -333,11 +356,11 @@ export class Scheduler {
       sent[rec] = formatLocal(this.now(), tz);
       jids[jid] = rec;
       // Se il salvataggio fallisce, si esce: il checkpoint precedente resta "in volo".
-      await this.state.set(r.id, { sent, jids, labels, inflight: null, inflightJid: null, decisionCode: null });
+      await this.state.set(r.id, { reservation, sent, jids, labels, inflight: null, inflightJid: null, decisionCode: null });
       this.log.info(`${this.cfg.dryRun ? 'Simulato' : 'Inviato'} a ${rec} (riga ${r.row}).`);
     }
     if (uncertain) { await this.#finish(r, 'DA VERIFICARE', this.#uncertainNote(r, await this.state.get(r.id))); return; }
-    if (retrySafe && this.cfg.eligible) {
+    if (retryLookup || (retrySafe && this.cfg.eligible)) {
       // Only a confirmed non-delivery can enter the automatic retry queue.
       // Keep the journal of delivered recipients and the original deadline.
       await this.#finish(r, 'DA INVIARE', 'Invio non riuscito · verifica i tentativi nel pannello Ritmo');
@@ -353,7 +376,7 @@ export class Scheduler {
 
   async #claimValid(r, token) {
     const current = await this.sheet.get(r.id);
-    if (!current || current.pollError || statusOf(current) !== 'IN INVIO' || current.note !== token) return false;
+    if (!current || wrongFile(current) || current.pollError || statusOf(current) !== 'IN INVIO' || current.note !== token) return false;
     return current.text === undefined || fingerprint(current, this.cfg.timezone) === fingerprint(r, this.cfg.timezone);
   }
   async #finish(r, status, note) {

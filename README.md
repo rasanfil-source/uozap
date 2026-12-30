@@ -23,3 +23,13 @@ Controlla in `Messaggi` anche le righe con orario superato. Finché sono in atte
 ## Sviluppo e rilascio
 
 Usa Node 22.16 o successivo della serie 22 per entrambi i progetti. Esegui `npm ci` e `npm test` sia in `wa-scheduler` sia in `deployment/netlify-probe`. Segui il [collaudo locale](wa-scheduler/TEST_REPORT.md) prima di pubblicare. Una modifica su GitHub e una pubblicazione Netlify sono operazioni distinte. Controlla la versione attiva per ciascun sito.
+
+### Ripresa e copie dei messaggi
+
+Il motore conserva la prenotazione fra due destinatari. Dopo un arresto riprende i mancanti entro la scadenza, a parità di contenuto, modalità e prenotazione. Un esito incerto resta DA VERIFICARE. Controlla la chat prima di decidere.
+
+Per ripetere un messaggio con allegato, crea un nuovo messaggio dall’app e allega di nuovo il file. Le nuove righe con file riportano in G (Azione) il riferimento ALLEGATO seguito da due punti e ID. Una copia che conserva questo riferimento senza il relativo ID viene fermata. Puoi sostituirlo con una decisione manuale quando richiesto. Copiare solo A–C equivale a creare un messaggio di testo. Le vecchie righe non vengono riscritte.
+
+Se più liste differiscono soltanto per maiuscole, sono escluse dal catalogo utilizzabile finché i nomi non vengono distinti. Le altre restano disponibili. In caso di salvataggio incerto conserva lo stesso identificativo della richiesta. Una nuova richiesta con ID diverso può creare una seconda programmazione.
+
+Nei log del motore cloud «Ritmo Google Fogli» riporta letture, scritture, ripetizioni, errori e durata cumulativa in millisecondi delle chiamate del worker. Questi contatori escludono sveglia e pannello.

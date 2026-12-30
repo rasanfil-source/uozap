@@ -42,6 +42,7 @@ export async function runSheetTick({ eligible, env, blobs, journal, key, bufferJ
       await scheduler.tick();
     } finally {
       clearTimeout(stop);
+      console.info('Ritmo Google Fogli', sheet.metrics);
       await wa.close();
     }
   });
