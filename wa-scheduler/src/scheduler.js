@@ -7,6 +7,7 @@ const halted = r => ['ANNULLATO', 'CANCELLATO', 'ELIMINATO', 'SOSPESO'].includes
 const transientLookup = e => ['ETIMEDOUT','ECONNRESET','EAI_AGAIN','ENETUNREACH'].includes(e.code)
   || e.name === 'TimeoutError' || [408,429,502,503,504].includes(e.output?.statusCode ?? e.response?.status)
   || /\b(?:timed? out|timeout)\b/i.test(e.message);
+const directRecipient = label => looksLikePhone(label) || /@(g\.us|s\.whatsapp\.net|lid)$/.test(label);
 const PENDING = new Set(['', 'DA INVIARE']);
 const statusOf = r => String(r.status ?? '').trim().toUpperCase();
 const wrongFile = r => /^ALLEGATO:/i.test(r.action || '') &&
@@ -128,12 +129,20 @@ export class Scheduler {
     // Cloud sockets reconnect on demand. A failure here leaves all pending rows
     // untouched so the next scheduled invocation can retry safely.
     await this.wa.prepare?.();
-    this.rubrica = await this.sheet.readRubrica();
+    const needsContacts = due.some(r => r.recipients.some(label =>
+      !directRecipient(label) && !(this.wa.selfJid && norm(label) === 'me stesso')));
+    this.rubrica = needsContacts ? await this.sheet.readRubrica() : new Map();
     due.sort((a, b) => a.when - b.when || a.row - b.row);
     let claimFailed = false;
     for (const r of due) {
       if (this.stopping) { this.cfg.eligible?.defer?.(r); continue; }
-      if (await this.#process(r) === false) claimFailed = true;
+      // A reference belongs to one attempt only, even across early returns.
+      const scope = { id: r.id };
+      try {
+        if (await this.#process({ ...r, scope }) === false) claimFailed = true;
+      } finally {
+        if (scope.binding) await this.#rowWrite(() => scope.binding.release());
+      }
     }
     if (claimFailed && this.cfg.reportClaimFailures) throw Object.assign(new Error('Prenotazione sul foglio non riuscita'), { code: 'SHEET_CLAIM' });
   }
@@ -258,7 +267,7 @@ export class Scheduler {
       await this.state.set(r.id, { version: 3, fingerprint: fp, claimedAt: this.now(), sent, jids, labels,
         reservation,
         inflight: null, inflightJid: null, finalStatus: null, finalNote: null });
-      if (!(await this.sheet.update(r.id, { status: 'IN INVIO', note: token }, r))) throw Error('Riga non aggiornata');
+      if (!(await this.sheet.update(r.id, { status: 'IN INVIO', note: token }, r, r.scope))) throw Error('Riga non aggiornata');
       if (!(await this.#claimValid(r, token))) throw Error('Prenotazione non confermata');
     } catch (e) {
       if (e.fatal) throw e;
@@ -394,7 +403,7 @@ export class Scheduler {
   }
   async #writeResult(r, status, note) {
     try {
-      if (await this.sheet.update(r.id, { status, note }) !== false) return;
+      if (await this.sheet.update(r.id, { status, note }, undefined, r.scope) !== false) return;
     } catch {
       // The journal remains authoritative. Never re-send because a status write failed.
     }
@@ -403,7 +412,7 @@ export class Scheduler {
   }
   async #resolve(label) {
     if (norm(label) === 'me stesso' && this.wa.selfJid) return this.wa.selfJid();
-    const direct = looksLikePhone(label) || /@(g\.us|s\.whatsapp\.net|lid)$/.test(label);
+    const direct = directRecipient(label);
     if (!direct && this.rubrica.get(norm(label)) === null) throw new Error('Nome ambiguo in Rubrica. Distingui le voci prima di riprovare.');
     const value = direct ? label : this.rubrica.get(norm(label)) ?? label;
     if (/@(g\.us|s\.whatsapp\.net|lid)$/.test(value)) return value;

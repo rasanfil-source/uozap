@@ -408,8 +408,8 @@ test('lotto di 20 messaggi, limiti distinti anche senza pause del trasporto',asy
   assert.equal(refs.size,0);
   assert.equal(new Set(sent).size,20);
   assert.ok(rows.every(row=>row[3]==='INVIATO'));
-  assert.ok(calls.read.length<=123 && calls.read.length>48);
-  assert.equal(calls.write.length,120);
+  assert.equal(calls.read.length,122);
+  assert.equal(calls.write.length,80);
   assert.equal(sheet.metrics.reads,calls.read.length);
   assert.equal(sheet.metrics.writes,calls.write.length);
   assert.equal(sheet.metrics.errors,0);
@@ -417,3 +417,79 @@ test('lotto di 20 messaggi, limiti distinti anche senza pause del trasporto',asy
   for(const times of Object.values(calls))
     for(let i=48;i<times.length;i++)assert.ok(times[i]-times[i-48]>=60000);
 });
+
+// 500 is a direct recipient cell, not a change to the 256-member catalog limit.
+for(const size of [100,250,500])test('ripresa sotto carico: '+size+' destinatari diretti',async t=>{
+  const {GoogleSheet}=await import('../../../wa-scheduler/src/sheet.js');
+  const {Scheduler}=await import('../../../wa-scheduler/src/scheduler.js');
+  const {createBlobJournal}=await import('../blob-journal.mjs');
+  const recipients=Array.from({length:size},(_,i)=>(390000000000+i)+'@s.whatsapp.net');
+  const rows=[['30/12/2026 10:00',recipients.map(jid=>'+'+jid.split('@')[0]).join(';'),'test','','','id','']];
+  const refs=spreadsheet(t,rows,{},[]);
+  const log={info(){},warn(){},error(){}};
+  const cfg={sheetId:'mock',tabs:{messages:'Messaggi',contacts:'Rubrica'},timezone:'Europe/Rome',
+    maxLateMs:10800000,dryRun:false,delayMinMs:3000,delayMaxMs:8000,continueAfterTimeBudget:true,
+    reportClaimFailures:true,eligible:()=>true};
+  const sheet=new GoogleSheet(cfg,log,{credentialsJson:'{"client_email":"test@example.invalid","private_key":"fake"}',sheetsOnly:true});
+  const blobs=memory(), key=Buffer.alloc(32,1), sent=[];
+  const wa={isReady:()=>true,waitReady:async()=>true,lookupNumber:async d=>d+'@s.whatsapp.net',sendText:async jid=>sent.push(jid)};
+  let time=Date.UTC(2026,11,30,9,1), runs=0;
+  sheet.budget.now=()=>time;
+  sheet.budget.wait=async ms=>{time+=ms};
+  while(rows[0][3]!=='INVIATO'){
+    assert.ok(++runs<=6);
+    const start=time;
+    const state=createBlobJournal({blobs,key,dryRun:false});
+    const scheduler=new Scheduler({sheet,log,cfg,wa,state,now:()=>time,rand:()=>5500,
+      sleep:async ms=>{time+=ms;if(time-start>=720000)scheduler.stopping=true}});
+    await Promise.all([scheduler.tick(),scheduler.tick()]);
+    assert.equal(refs.size,0);
+    assert.deepEqual(sent,recipients.slice(0,sent.length));
+    assert.equal(Object.keys((await state.get('id')).sent).length,sent.length);
+  }
+  assert.deepEqual(sent,recipients);
+  assert.equal(runs,Math.ceil(size/131));
+  assert.equal(sheet.metrics.writes,6*(runs-1)+4);
+  t.diagnostic(JSON.stringify({size,runs,...sheet.metrics}));
+});
+
+for(const event of ['move','duplicate','cancel','uncertain','interrupted']){
+  test('riferimento temporaneo durante il trasporto: '+event,async t=>{
+    const {GoogleSheet}=await import('../../../wa-scheduler/src/sheet.js');
+    const {Scheduler}=await import('../../../wa-scheduler/src/scheduler.js');
+    const original=['30/12/2026 10:00','Me stesso','test','','','id',''];
+    const rows=[original];
+    const refs=spreadsheet(t,rows,{},[]);
+    const cfg={sheetId:'mock',tabs:{messages:'Messaggi',contacts:'Rubrica'},timezone:'Europe/Rome',
+      maxLateMs:10800000,dryRun:false,delayMinMs:0,delayMaxMs:0,reportClaimFailures:true};
+    const log={info(){},warn(){},error(){}};
+    const sheet=new GoogleSheet(cfg,log,{credentialsJson:'{"client_email":"test@example.invalid","private_key":"fake"}',sheetsOnly:true});
+    let journal={},calls=0;
+    const state={get:()=>structuredClone(journal),set:(_,patch)=>{
+      if(event==='interrupted' && patch.sent?.['Me stesso'])throw Error('arresto');
+      journal={...journal,...structuredClone(patch)};
+    }};
+    const wa={isReady:()=>true,waitReady:async()=>true,selfJid:async()=>'self@test.invalid',sendText:async()=>{
+      calls++;
+      if(event==='move')rows.unshift(['','','','INVIATO','storico','altro']);
+      if(event==='duplicate')rows.push([...original]);
+      if(event==='cancel')original[3]='ANNULLATO';
+      if(event==='uncertain')throw Error('Timed Out');
+    }};
+    const run=()=>new Scheduler({sheet,log,cfg,wa,state,now:()=>Date.UTC(2026,11,30,9,1)}).tick();
+    if(event==='duplicate'||event==='cancel')await assert.rejects(run(),{code:'SHEET_RESULT'});
+    else if(event==='interrupted')await assert.rejects(run(),/arresto/);
+    else await run();
+    assert.equal(refs.size,0);
+    if(event==='duplicate'){
+      assert.equal(rows[1][3],'IN INVIO');
+      rows.pop();
+    }
+    await run();
+    assert.equal(calls,1);
+    assert.equal(refs.size,0);
+    if(event==='move')assert.equal(rows[0][4],'storico');
+    assert.equal(original[3],({move:'INVIATO',duplicate:'INVIATO',cancel:'ANNULLATO',
+      uncertain:'DA VERIFICARE',interrupted:'DA VERIFICARE'})[event]);
+  });
+}

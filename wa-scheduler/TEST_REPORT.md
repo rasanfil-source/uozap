@@ -2,13 +2,28 @@
 
 ## Collaudo ripetibile senza pubblicare
 
-Linux, Node 22.24.0 e Chromium. Su questa revisione sono passati 119 test del worker e 66 test cloud, senza salti. La verifica Playwright è separata dai 185 test Node.
+Linux, Node 22.24.0 e Chromium. Su questa revisione sono passati 119 test del worker e 74 test cloud, senza salti. La verifica Playwright è separata dai 193 test Node.
+
+### Fase 6 · Prestazioni e riavvii
+
+Confronto con f80d8e4 su 20 messaggi singoli già identificati, destinatario «Me stesso», trasporto senza ritardi. Le richieste Google del worker scendono da 243 a 202 (letture da 123 a 122, scritture da 120 a 80). Le attese simulate restano di 120 secondi perché il limite sulle letture resta attivo. I contatori coincidono con le richieste osservate nel client simulato.
+
+Per lo stesso tentativo si riutilizza il riferimento temporaneo di riga. Restano la ricerca degli ID duplicati e la verifica dei valori prima di scrivere. Il rilascio avviene anche su eccezione. Una terminazione forzata del processo prima del blocco finally può lasciare metadati inutilizzati. Nessun riferimento viene riusato al riavvio. La rubrica viene letta solo se occorre risolvere nomi.
+
+| Numeri diretti | Esecuzioni | Letture | Scritture |
+|---|---:|---:|---:|
+| 100 | 1 | 107 | 4 |
+| 250 | 2 | 263 | 10 |
+| 500 | 4 | 525 | 22 |
+
+I test usano un intervallo fisso simulato di 5,5 secondi, un limite di 720 secondi per esecuzione e il registro cifrato in memoria. A ogni ripresa si ricrea il motore e si lanciano due chiamate concorrenti sullo stesso oggetto. Controllati ordine, unicità, completezza e rilascio dei riferimenti. La mutua esclusione tra worker separati è verificata nella suite cloud. I 500 numeri sono una prova diretta del motore. Il catalogo conserva il limite di 256 numeri per lista.
+
+Verificati inoltre spostamento della riga, duplicazione ID, annullamento, risposta incerta e interruzione durante la registrazione. Le prove sono locali e non misurano il tempo di risposta dei servizi reali.
 
 ### Consolidamento pre-deploy del 30 dicembre
 
 - Un arresto dopo la registrazione di tutti i destinatari si chiude come INVIATO o SIMULATO anche oltre la scadenza, con WhatsApp offline. Verificati anche lista incompleta, modifica del testo e trasporto incerto.
 - Ripetendo una richiesta con lo stesso ID si conferma solo una riga univoca e coerente con la richiesta originale. Il test copre anche conflitto di contenuto, conferma tardiva della sveglia e recupero tramite controllo di sicurezza. La protezione non copre una nuova richiesta con ID diverso.
-- Nel lotto simulato di 20 messaggi le chiamate conteggiate dal worker coincidono con quelle osservate dal client simulato, 123 letture e 120 scritture, senza ripetizioni. Il tempo virtuale avanza di due minuti. Prestazioni reali e consumi Netlify restano da misurare.
 - Verificati npm run check, entrambe le suite, browser-local.py e check-target per Panel ed Engine in copie locali. npm audit non ha segnalato vulnerabilità nei due progetti. Nessuna prova con account, invii, trigger o pubblicazioni reali.
 
 ### Pubblicazione e ripristino

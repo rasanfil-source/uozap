@@ -193,13 +193,9 @@ export class GoogleSheet {
 
   // Bind first, then verify the bound row. A move during binding can only
   // cause a failed match. The write itself addresses the metadata ID.
-  async #writeRow(row, matches, values) {
+  async #bindRow(row, report) {
     const api = this.api.spreadsheets;
     const spreadsheetId = this.id;
-    const report = (stage, error) => {
-      const http = error?.httpStatus ?? error?.response?.status ?? error?.code;
-      this.log?.sheetWrite?.(stage, Number.isInteger(http) && http >= 400 && http < 600 ? http : 0);
-    };
     if (this.messageSheetId === undefined) {
       const meta = await this.#retry(() => api.get({spreadsheetId, fields:'sheets(properties(sheetId,title))'}), 'scheda messaggi').catch(error => { report('SCHEDA', error); throw error; });
       this.messageSheetId = meta.data.sheets.find(s => s.properties.title === this.cfg.tabs.messages)?.properties.sheetId;
@@ -216,6 +212,24 @@ export class GoogleSheet {
       throw Error('Riferimento riga non valido');
     }
     const dataFilter = {developerMetadataLookup:{metadataId}};
+    return { dataFilter, release: async () => {
+      await this.#retry(() => api.batchUpdate({spreadsheetId, requestBody:{requests:[
+        {deleteDeveloperMetadata:{dataFilter}}
+      ]}}), 'rilascio riferimento riga', 'write').catch(error => { report('RILASCIO', error); throw error; });
+    } };
+  }
+
+  async #writeRow(row, matches, values, scope) {
+    const api = this.api.spreadsheets;
+    const spreadsheetId = this.id;
+    const report = (stage, error) => {
+      const http = error?.httpStatus ?? error?.response?.status ?? error?.code;
+      this.log?.sheetWrite?.(stage, Number.isInteger(http) && http >= 400 && http < 600 ? http : 0);
+    };
+    // Reuse only the row reference, never its contents or the ID lookup.
+    const binding = scope?.binding ?? await this.#bindRow(row, report);
+    if (scope) scope.binding = binding;
+    const { dataFilter } = binding;
     let stage = 'LETTURA';
     try {
       // Reserve the write slot before the final read. Do not retry a conditional
@@ -241,9 +255,7 @@ export class GoogleSheet {
       report(stage, error);
       throw error;
     } finally {
-      await this.#retry(() => api.batchUpdate({spreadsheetId, requestBody:{requests:[
-        {deleteDeveloperMetadata:{dataFilter}}
-      ]}}), 'rilascio riferimento riga', 'write').catch(error => { report('RILASCIO', error); throw error; });
+      if (!scope) await binding.release();
     }
   }
 
@@ -260,7 +272,7 @@ export class GoogleSheet {
    * così non sbaglia anche se nel frattempo hai ordinato o inserito righe.
    * Restituisce false se l'ID non esiste più.
    */
-  async update(id, { status, note, action }, expected) {
+  async update(id, { status, note, action }, expected, scope) {
     const t = this.cfg.tabs.messages;
     const res = await this.#retry(
       () => this.api.spreadsheets.values.get({ spreadsheetId: this.id, range: `${t}!F2:F`, valueRenderOption: 'UNFORMATTED_VALUE' }),
@@ -281,7 +293,7 @@ export class GoogleSheet {
       && (v[0] ?? '') === expected.date && String(v[1] ?? '') === expected.to
       && String(v[2] ?? '') === expected.text && String(v[6] ?? '').trim() === (expected.action || '')
     )),
-      [null,null,null,status ?? null,note ?? null,null,action ?? null]);
+      [null,null,null,status ?? null,note ?? null,null,action ?? null], scope?.id === id ? scope : undefined);
   }
 
   async request(options) { return (await this.authClient.getClient()).request(options); }
