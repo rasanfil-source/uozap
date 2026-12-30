@@ -131,7 +131,8 @@ export function serviceStatus(data, upcoming, now=Date.now()){
   const last=data.clock?.at;
   const waiting=gate.next>now;
   const retry=waiting && !gate.phase && Boolean(gate.reason);
-  const interval=data.alarm?.configured ? (data.alarm.safetyMinutes || 30) : 1;
+  const interval=data.alarm?.safetyMinutes || (data.alarm?.configured ? 30 : 1);
+  const missingAlarm=data.alarm?.configured===false && interval>1;
   const staleAfter=(2*interval+(interval===1?1:5))*60000;
   const notices=[];
   const stale=!paused && !gate.stop && (!last || now-last>staleAfter)
@@ -141,11 +142,12 @@ export function serviceStatus(data, upcoming, now=Date.now()){
   const problem=['error','sheet-error'].includes(data.health?.status) && !oldHealth;
   if(oldHealth)notices.push('Verifica WhatsApp da aggiornare. Il timer non conferma il collegamento.');
   const error=problem || Boolean(gate.isolated?.length);
-  const review=gate.stop || stale || error || data.sheetError || upcoming.some(r=>r.issue);
+  const review=gate.stop || missingAlarm || stale || error || data.sheetError || upcoming.some(r=>r.issue);
   if(gate.stop)notices.push('Programmazione sospesa per protezione. Controlla il pannello prima di riattivarla.');
   if(data.sheetError)notices.push('Foglio non disponibile. Impossibile verificare la coda.');
   if(gate.isolated?.length)notices.push('Tentativi esauriti per le righe '+gate.isolated.join(', ')+'. Controlla il pannello.');
   if(problem)notices.push(data.health.message || 'Controlla il servizio nel pannello.');
+  if(missingAlarm)notices.push('Sveglia non configurata. Il controllo periodico è ogni '+interval+' minuti.');
   if(stale)notices.push('Timer non aggiornato. Gli invii potrebbero subire ritardi.');
   if(upcoming.some(r=>r.issue))notices.push('Controlla i dati dei messaggi in programma.');
   if(paused)notices.push('Gli invii sono in pausa. Le nuove righe resteranno in attesa della ripresa.');

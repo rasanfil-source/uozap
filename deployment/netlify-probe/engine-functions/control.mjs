@@ -1,5 +1,6 @@
 import {refreshAlarm} from '../alarm.mjs';
 import {safetyMinutes} from '../timing.mjs';
+import {config as clockConfig} from './clock.mjs';
 import {migrate,availableLegacy,availableLists,revision,ListError,LIMIT} from '../sheet-lists.mjs';
 async function sheetClient(){
   const {GoogleSheet}=await import('../../../wa-scheduler/src/sheet.js');
@@ -78,7 +79,9 @@ export default async function(request,context) {
       const [config,clock,health,rows,gate]=await Promise.all([readSettings(controls()),controls().get('clock',{type:'json'}),controls().get('health',{type:'json'}),sheetValues(process.env).catch(()=>null),snapshot(controls())]);
       const pairing=await pairingNotice();
       const lastWake=await controls().get('alarm-last-wake',{type:'json'});
-      const alarm={safetyMinutes,lastWake:lastWake?.at,configured:Boolean(process.env.RITMO_ALARM_URL && process.env.RITMO_ALARM_KEY)};
+      // The watchdog schedule is independent of GAS credentials.
+      const interval=clockConfig.schedule==='* * * * *' ? 1 : safetyMinutes;
+      const alarm={safetyMinutes:interval,lastWake:lastWake?.at,configured:Boolean(process.env.RITMO_ALARM_URL && process.env.RITMO_ALARM_KEY)};
       const lists = await controls().get('lists', {type:'json'}) || {};
       return Response.json({settings:config.settings,settingsVersion:config.version,queue:queueInfo(rows),clock,health,alarm,rows:rows||[],sheetError:!rows,economy:summary(gate.state),pairing,listSheet:lists._sheetId??null,lists:Number.isInteger(lists._sheetId)?[]:Object.keys(lists),sheetId:process.env.SHEET_ID},{headers});
     }

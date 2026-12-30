@@ -75,6 +75,9 @@ with sync_playwright() as pw:
     p.on('dialog',lambda dialog:dialog.accept())
     p.click('#restart-auto')
     p.wait_for_selector('#restart-auto',state='hidden')
+    # The configured watchdog can still run when Apps Script is missing.
+    assert not p.evaluate("lateClock({settings:{},clock:{at:Date.now()-1200000},alarm:{configured:false,safetyMinutes:30}})")
+    assert p.evaluate("lateClock({settings:{},clock:{at:Date.now()-1200000},alarm:{configured:false,safetyMinutes:1}})")
     assert posts[0]['action']=='reset-auto'
     for poll in [True,False]:
         p.click('#compose')

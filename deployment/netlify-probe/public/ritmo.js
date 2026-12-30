@@ -17,7 +17,9 @@ function showEconomy(data){
   $('restart-auto').hidden=!(g?.stop||g?.isolated?.length)||!!g?.phase;
   const lines=[];
   if(data.alarm)lines.push(data.alarm.lastWake?'Ultimo segnale da Apps Script '+new Date(data.alarm.lastWake).toLocaleString('it-IT',{timeZone:'Europe/Rome'}):'Nessun segnale recente registrato da Apps Script.');
-  if(data.alarm && !data.alarm.configured)lines.push('Collegamento alla sveglia incompleto sul motore.');
+  if(data.alarm && !data.alarm.configured)lines.push(data.alarm.safetyMinutes>1
+    ? 'Sveglia non configurata. Il controllo periodico è ogni '+data.alarm.safetyMinutes+' minuti.'
+    : 'Collegamento alla sveglia incompleto sul motore.');
   if(data.sheetError)lines.push('Foglio irraggiungibile. Conteggi non disponibili.');
   if(data.health?.status==='error' && !g?.failures)lines.push('Ultima verifica WhatsApp non riuscita.');
   if(!g)lines.push('Protezione automatica non verificata su questo motore.');
@@ -46,7 +48,7 @@ function showEconomy(data){
 $('restart-auto').onclick=()=>{if((state?.economy?.stop||state?.economy?.isolated?.length) && confirm('Riattivare i controlli? Se la programmazione è attiva, i messaggi in scadenza potranno essere elaborati.'))action({action:'reset-auto'},$('restart-auto'));};
 const statusOf=v=>String(v[3]??'').trim().toUpperCase();
 function lateClock(data){
-  const interval=data.alarm?.configured?(data.alarm.safetyMinutes||30):1;
+  const interval=data.alarm?.safetyMinutes || (data.alarm?.configured ? 30 : 1);
   return !data.settings.paused && !data.economy?.stop &&
     (!data.clock?.at || Date.now()-data.clock.at>(2*interval+(interval===1?1:5))*60000);
 }

@@ -1,0 +1,169 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {Scheduler} from '../../../wa-scheduler/src/scheduler.js';
+import {parseSheetDate,formatLocal} from '../../../wa-scheduler/src/util.js';
+import {parseSheetDate as mobileDate} from '../public/app/scheduler-utils.js';
+import {messages,shiftDay} from '../public/app/model.js';
+import {execute,schedule,snapshot} from '../economy.mjs';
+import {createBlobJournal} from '../blob-journal.mjs';
+import {attachmentStore} from '../attachments.mjs';
+import {withNetlifySession} from '../netlify-session.mjs';
+import {maxLateMs,safetyMinutes} from '../timing.mjs';
+
+const zone='Europe/Rome', minute=60000, key=Buffer.alloc(32,7);
+const log={warn(){},info(){},error(){}};
+function memory(){
+  const data=new Map();
+  let rev=0;
+  return {data,async get(k){return structuredClone(data.get(k)?.data??null)},
+    async getWithMetadata(k){return structuredClone(data.get(k)??null)},
+    async set(k,v,opt={}){
+      if((opt.onlyIfNew && data.has(k)) || (opt.onlyIfMatch && opt.onlyIfMatch!==data.get(k)?.etag))
+        return {modified:false};
+      data.set(k,{data:structuredClone(v),etag:String(++rev)});
+      return {modified:true};
+    },setJSON(...args){return this.set(...args)},async delete(k){data.delete(k)}};
+}
+function engine(rows){
+  const blobs=memory(), files=attachmentStore(memory(),key), calls=[];
+  const cfg={timezone:zone,maxLateMs,dryRun:false,delayMinMs:0,delayMaxMs:0,reportClaimFailures:true};
+  const sheet={readMessages:async()=>({rows:structuredClone(rows)}),async setIds(){},
+    get:async id=>structuredClone(rows.find(r=>r.id===id)),
+    async update(id,p){const row=rows.find(r=>r.id===id);if(!row)return false;Object.assign(row,p);return true}};
+  const wa={isReady:()=>true,waitReady:async()=>true,loadAttachment:files.load,
+    sendText:async(jid,text,file)=>calls.push({jid,text,file}),
+    sendPoll:async(jid,poll)=>calls.push({jid,poll})};
+  const journal=()=>createBlobJournal({blobs,key,dryRun:false});
+  const run=(eligible,state=journal())=>new Scheduler({sheet,wa,log,cfg:{...cfg,eligible},state}).tick();
+  return {calls,run,wa,journal,files,blobs,cfg};
+}
+function row(id,date){
+  return {row:2,id,date,to:'1@g.us',text:id,status:'',note:'',action:''};
+}
+
+for(const hours of [24,72])test(hours+' ore virtuali, cambio anno, interruzione combinata e ripartenza',async t=>{
+  const start=Date.UTC(2026,11,31,11);
+  let now=start;
+  t.mock.method(Date,'now',()=>now);
+  const rows=Array.from({length:hours},(_,i)=>({...row('id'+i,formatLocal(start+(i*60+5)*minute,zone).slice(0,16)),row:i+2}));
+  const {run,calls,blobs,cfg,wa}=engine(rows);
+  const db=memory(),jobs=[];
+  const read=async()=>rows.map(r=>[r.date,r.to,r.text,r.status,r.note,r.id,r.action]);
+  let offline=false,gasNext=start,checks=0;
+  wa.prepare=async()=>{if(offline)throw Error('WhatsApp scollegato')};
+  const tick=()=>schedule(db,cfg,read,async token=>{jobs.push(token);return {status:202}});
+  for(let m=0;m<hours*60;m++){
+    now=start+m*minute;
+    // At 23:55 Rome GAS and the hosts go offline. No callback is delivered.
+    if(m>=715 && m<736){gasNext=0;continue}
+    const clock=m%safetyMinutes===0;
+    if(!clock && (!gasNext || now<gasNext))continue;
+    if(clock)checks++;
+    if(m===750){
+      await schedule(db,cfg,async()=>{throw Error('Fogli offline')},()=>assert.fail());
+      assert.equal(jobs.length,0);
+      continue;
+    }
+    offline=m===780;
+    gasNext=await tick();
+    while(jobs.length){
+      const token=jobs.shift();
+      await execute(db,token,cfg,run);
+      await execute(db,token,cfg,()=>assert.fail('token riutilizzato'));
+      gasNext=await tick();
+    }
+    if(m===780)assert.equal((await snapshot(db)).state.failures,2);
+  }
+  assert.equal(checks,2*hours-1);
+  assert.deepEqual(calls.map(x=>x.text),rows.map(r=>r.id));
+  assert.ok(rows.every(r=>r.status==='INVIATO'));
+  assert.equal(blobs.data.size,hours);
+  assert.equal(gasNext,0);
+  assert.deepEqual((await snapshot(db)).state,{});
+});
+
+for(const type of ['file','poll'])for(const saved of [true,false]){
+  test(type+' dopo arresto, successo persistito='+saved,async t=>{
+    const now=Date.UTC(2027,0,31,22,59);
+    let time=now;
+    t.mock.method(Date,'now',()=>time);
+    const r={...row(type+'-id','31/01/2027 23:59'),to:'1@g.us;2@g.us'};
+    const {calls,run,files,journal}=engine([r]);
+    if(type==='poll')r.poll={name:r.text,values:['A','B'],selectableCount:2};
+    else await files.save(r.id,{name:'test.pdf',type:'application/pdf',base64:Buffer.from('%PDF-1.7').toString('base64')});
+    const state=journal(),save=state.set;
+    state.set=async(id,p)=>{
+      if(!p.sent?.['1@g.us'])return save(id,p);
+      if(saved)await save(id,p);
+      throw Error('arresto simulato');
+    };
+    await assert.rejects(run(undefined,state),/arresto simulato/);
+    time+=2*minute;
+    await run();await run();
+    assert.equal(r.status,saved?'INVIATO':'DA VERIFICARE');
+    assert.deepEqual(calls.map(x=>x.jid),saved?['1@g.us','2@g.us']:['1@g.us']);
+    for(const c of calls){
+      if(type==='poll')assert.deepEqual(c.poll,r.poll);
+      else assert.equal(c.file.buffer.toString(),'%PDF-1.7');
+    }
+  });
+}
+
+test('cambio mese, anno e ora italiana nel 2027, parità PWA e motore',()=>{
+  assert.equal(shiftDay('2026-12-31',1),'2027-01-01');
+  assert.equal(shiftDay('2027-02-28',1),'2027-03-01');
+  for(const date of ['28/03/2027 02:30','31/10/2027 02:30','29/02/2027 12:00']){
+    assert.equal(parseSheetDate(date,zone),null);
+    assert.equal(mobileDate(date,zone),null);
+    assert.equal(messages([[date,'1@g.us','test','','','id']]).upcoming[0].issue,true);
+  }
+  for(const [date,delta] of [['28/03/2027',1],['31/10/2027',121]]){
+    const from=parseSheetDate(date+' 01:59',zone),to=parseSheetDate(date+' 03:00',zone);
+    assert.equal(to-from,delta*minute);
+    assert.equal(mobileDate(date+' 03:00',zone),to);
+  }
+});
+
+test('la sessione preesistente sopravvive al riavvio e al rilascio del blocco',async()=>{
+  const blobs=memory(),opts={blobs,key,sessionId:'ritmo',leaseMs:1200000,bufferJSON:{}};
+  const sample={creds:{registered:true},keys:{demo:[1,2,3]}};
+  await withNetlifySession(opts,store=>store.persist(sample));
+  const before=await blobs.get('sessions/ritmo');
+  await assert.rejects(withNetlifySession(opts,async store=>{
+    assert.deepEqual(await store.restore(),sample);
+    throw Error('arresto simulato');
+  }),/arresto simulato/);
+  await withNetlifySession(opts,async store=>assert.deepEqual(await store.restore(),sample));
+  assert.equal(await blobs.get('sessions/ritmo'),before);
+  assert.equal(blobs.data.size,1);
+});
+
+for(const event of ['edit','cancel','move','delete']){
+  test('modifica tra due destinatari: '+event,async t=>{
+    t.mock.method(Date,'now',()=>Date.UTC(2027,0,23,11));
+    const r={...row('id','23/01/2027 12:00'),to:'1@g.us;2@g.us'};
+    const rows=[r],{run,wa,journal,calls}=engine(rows);
+    const send=wa.sendText;
+    wa.sendText=async(...args)=>{
+      await send(...args);
+      if(calls.length!==1)return;
+      if(event==='edit')r.text='modifica';
+      if(event==='cancel')r.status='ANNULLATO';
+      if(event==='delete')rows.pop();
+      if(event==='move'){
+        r.row=3;
+        rows.unshift({...row('other',r.date),status:'INVIATO',note:'storico'});
+      }
+    };
+    await run();await run();
+    assert.deepEqual(calls.map(x=>x.jid),event==='move'?['1@g.us','2@g.us']:['1@g.us']);
+    assert.ok((await journal().get('id')).sent['1@g.us']);
+    if(event==='move'){
+      assert.equal(rows[0].note,'storico');
+      assert.equal(r.status,'INVIATO');
+    }
+    if(event==='edit')assert.equal(r.status,'BLOCCATO');
+    if(event==='cancel')assert.equal(r.status,'ANNULLATO');
+    if(event==='delete')assert.equal(rows.length,0);
+  });
+}

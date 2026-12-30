@@ -2,7 +2,33 @@
 
 ## Collaudo ripetibile senza pubblicare
 
-Linux, Node 22.24.0 e Chromium. Su questa revisione sono passati 119 test del worker e 82 test cloud, senza salti. La verifica Playwright è separata dai 201 test Node.
+Linux, Node 22.24.0 e Chromium. Su questa revisione sono passati 119 test del worker e 94 test cloud, senza salti. La verifica Playwright è separata dai 213 test Node.
+
+### Fase 8 · Continuità del servizio
+
+Le prove in [resilience.test.mjs](../deployment/netlify-probe/test/resilience.test.mjs) usano servizi simulati e il registro cifrato in memoria. A partire dal 31 dicembre 2026 alle 12 italiane, le simulazioni di 24 e 72 ore programmano un messaggio ogni ora. L’interruzione combinata impedisce i richiami di GAS e del motore durante il cambio anno. Il primo controllo successivo trova Fogli indisponibile, quello seguente incontra WhatsApp scollegato. Dopo il recupero si osservano 24 e 72 invii simulati in ordine, una sola volta per ID, con coda finale vuota. Queste prove accelerano il tempo e non misurano la disponibilità reale.
+
+Verificati passaggio gennaio/febbraio e cambi d’ora di marzo e ottobre 2027. Per i file e i sondaggi il riavvio riprende il secondo destinatario solo se il primo successo è registrato. In assenza di conferma resta DA VERIFICARE. Altre prove coprono modifica, annullamento, riordino e rimozione fra destinatari. Una sessione sintetica viene ripristinata dopo l’arresto senza riscrivere il record. Nessun accesso alla sessione WhatsApp reale.
+
+### Fase 9 · Costi e manutenzione
+
+- Il pannello e la PWA ricevono l’intervallo dal codice del timer incluso nel motore. Con GAS non configurato mostrano la configurazione incompleta senza dedurre che il timer sia al minuto. Verificati i due intervalli in Chromium e nelle prove Node.
+- Il 30 dicembre, dalle 00:14 alle 23:00 circa (Roma), dopo il passaggio al controllo semiorario, Netlify ha registrato 404 richieste al motore e 690 al pannello, circa 3,75 MB complessivi, 45 controlli clock, 100 richieste wake e 25 avvii dispatch-background. È una finestra della produzione precedente a questa revisione. Le chiamate non equivalgono a consegne o crediti. Il tempo fatturato dei lavori in background non è stato determinato.
+- I limiti locali di 48 letture e 48 scritture al minuto sono per istanza. Confrontare il totale dei client con le [quote Sheets](https://developers.google.com/workspace/sheets/api/limits) e verificare separatamente le [quote GAS](https://developers.google.com/apps-script/guides/services/quotas). Per il progetto GAS sono previsti due trigger di modifica e normalmente al massimo un trigger temporale. Le quote residue non sono desumibili dai test locali.
+- Il registro, i riferimenti drafts e gli allegati non hanno una scadenza automatica nel codice esaminato. La prova di 72 ore conserva 72 record di consegna. L’inventario reale dei blob resta da misurare. Conservare i record finché servono per ripresa, riconciliazione e storico. Nessuna eliminazione automatica introdotta. Un arresto forzato può lasciare riferimenti temporanei sul foglio.
+- Il confronto dei sorgenti locali non ha rilevato file JavaScript identici dopo la normalizzazione delle terminazioni di riga. Restano intenzionali la copia delle utilità di data nella PWA e gli ingressi GAS richiamati dall’esterno. Il controllo statico non dimostra l’assenza di codice inutilizzato.
+- npm audit non ha restituito segnalazioni e npm ls non ha indicato problemi nei due alberi delle dipendenze. Non sono state aggiornate dipendenze.
+
+### Fase 10 · Candidata per il 24 gennaio 2027
+
+L’identificativo della candidata è lo SHA completo del commit di consolidamento delle fasi 8–10. Annotarlo insieme all’esito dei test. Non usare automaticamente un main successivo. In caso di differenze confrontare le revisioni e ripetere i test sul codice da pubblicare. Nessuna pubblicazione è automatica.
+
+- [x] Worker, cloud, controllo sintattico, Chromium, configurazioni locali Engine e Panel, audit dipendenze e prova di sessione simulata.
+- [ ] Confrontare SHA, versioni attive e dati sui consumi della settimana di osservazione. Controllare crediti disponibili e quote effettive prima di intervenire.
+- [ ] Salvare gli identificativi dei deploy pubblicati e la versione web GAS corrente. Conservare il codice GAS precedente e verificare configurazione, cartella di lavoro e sessione senza copiare segreti.
+- [ ] Verificare coda e modalità. Mettere in pausa solo nella finestra autorizzata, attendere il completamento dei lotti e controllare gli esiti incerti.
+- [ ] Solo dopo autorizzazione, seguire la [guida GAS](../deployment/netlify-probe/alarm-script/README.md) per progetto e versione web, conservando URL e proprietario. Verificare Engine e poi Panel come da [guida cloud](../deployment/netlify-probe/README.md). Lo script PowerShell ha ricevuto solo verifiche statiche.
+- [ ] Verificare trigger, controllo ogni 30 minuti, accesso privato, sessione e prova in simulazione sulla coda verificata. Ripristinare la modalità concordata solo dopo i controlli. Se qualcosa non torna, mantenere la pausa, ripristinare separatamente codice e versione web GAS e seguire il piano di ripristino più sotto. Non ripristinare un registro di consegna obsoleto.
 
 ### Fase 7 · Sveglia GAS e verifica periodica
 

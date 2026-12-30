@@ -43,7 +43,12 @@ test('la sveglia in attesa non genera il falso allarme del vecchio timer al minu
   assert.equal(serviceStatus(data,[],now).kind,'ready');
   assert.equal(serviceStatus(data,[],now+60*60000).kind,'error');
   data.alarm.configured=false;
-  assert.equal(serviceStatus(data,[],now).kind,'error');
+  const missing=serviceStatus(data,[],now);
+  assert.equal(missing.kind,'error');
+  assert.match(missing.notice,/Sveglia non configurata.*30 minuti/);
+  assert.doesNotMatch(missing.notice,/Timer non aggiornato/);
+  data.alarm.safetyMinutes=1;
+  assert.match(serviceStatus(data,[],now).notice,/Timer non aggiornato/);
 });
 
 test('la PWA e il motore validano gli stessi numeri e gli stessi orari',()=>{
