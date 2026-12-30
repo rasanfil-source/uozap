@@ -113,3 +113,12 @@ test('un ID fermo non rallenta un invio nuovo e segue la riga dopo il riordino',
   assert.deepEqual(summary(r.state()).isolated,[4]);
   assert.ok(await reset(r.db));
 });
+test('scrittura esito non confermata: isola il problema sulla riga, senza interruzione globale',async t=>{
+  const r=rig(t);await r.tick();
+  await r.run(()=>{throw Object.assign(Error('contenuto riservato'),{code:'SHEET_RESULT'})});
+  await r.tick();
+  assert.equal(r.state().reason,'ESITO_FOGLIO');
+  assert.equal(summary(r.state()).stop,false);
+  assert.equal(summary(r.state()).waiting[0].row,2);
+  assert.equal(r.jobs.length,1);
+});

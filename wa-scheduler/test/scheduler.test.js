@@ -477,3 +477,30 @@ test('cloud: un esito incerto non viene ritentato',async()=>{
   await sched.tick();wa.uncertainFor.clear();await sched.tick();
   assert.equal(sheet.rows[0].status,'DA VERIFICARE');assert.equal(wa.sent.length,0);
 });
+
+for (const mode of ['false', 'throw']) {
+  test('cloud: scadenza con scrittura non riuscita (' + mode + ') è segnalata e recuperata', async () => {
+    const { wa, sheet, sched, cfg, state } = setup([{ id:'vecchio', date:'17/11/2026 05:00', to:'Catechisti', text:'Test' }]);
+    cfg.reportClaimFailures = true;
+    const update = sheet.update.bind(sheet);
+    sheet.update = async () => { if (mode === 'throw') throw Error('rete'); return false; };
+    await assert.rejects(sched.tick(), { code:'SHEET_RESULT' });
+    assert.equal((await state.get('vecchio')).finalStatus, 'SCADUTO');
+    assert.equal(sheet.rows[0].status, '');
+    sheet.update = update;
+    await sched.tick();
+    assert.equal(sheet.rows[0].status, 'SCADUTO');
+    assert.equal(wa.sent.length, 0);
+  });
+}
+test('cloud: esito non scritto dopo invio, ripristina senza reinviare', async () => {
+  const { wa, sheet, sched, cfg } = setup([{ date:'17/11/2026 09:00', to:'Catechisti', text:'Test' }]);
+  cfg.reportClaimFailures = true;
+  sheet.failUpdates = true;
+  await assert.rejects(sched.tick(), { code:'SHEET_RESULT' });
+  assert.equal(sheet.rows[0].status, 'IN INVIO');
+  sheet.failUpdates = false;
+  await sched.tick();
+  assert.equal(sheet.rows[0].status, 'INVIATO');
+  assert.equal(wa.sent.length, 1);
+});

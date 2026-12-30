@@ -50,7 +50,10 @@ export class GoogleSheet {
         await sleep(1500 * 2 ** attempt);
       }
     }
-    throw new Error(`Google Fogli (${what}): ${lastErr?.message ?? lastErr}`);
+    const status = lastErr?.response?.status ?? lastErr?.code;
+    const failure = new Error(`Google Fogli (${what}): ${lastErr?.message ?? lastErr}`);
+    if (Number.isInteger(status)) failure.httpStatus = status;
+    throw failure;
   }
 
   /** Crea le schede mancanti con le intestazioni. */
@@ -157,31 +160,49 @@ export class GoogleSheet {
   async #writeRow(row, matches, values) {
     const api = this.api.spreadsheets;
     const spreadsheetId = this.id;
+    const report = (stage, error) => {
+      const http = error?.httpStatus ?? error?.response?.status ?? error?.code;
+      this.log?.sheetWrite?.(stage, Number.isInteger(http) && http >= 400 && http < 600 ? http : 0);
+    };
     if (this.messageSheetId === undefined) {
-      const meta = await this.#retry(() => api.get({spreadsheetId, fields:'sheets(properties(sheetId,title))'}), 'scheda messaggi');
+      const meta = await this.#retry(() => api.get({spreadsheetId, fields:'sheets(properties(sheetId,title))'}), 'scheda messaggi').catch(error => { report('SCHEDA', error); throw error; });
       this.messageSheetId = meta.data.sheets.find(s => s.properties.title === this.cfg.tabs.messages)?.properties.sheetId;
       if (this.messageSheetId === undefined) throw new Error('Scheda messaggi assente');
     }
     const dimensionRange = {sheetId:this.messageSheetId, dimension:'ROWS', startIndex:row-1, endIndex:row};
     const bind = await api.batchUpdate({spreadsheetId, requestBody:{requests:[
       {createDeveloperMetadata:{developerMetadata:{metadataKey:'ritmo-write', visibility:'PROJECT', location:{dimensionRange}}}}
-    ]}});
-    const {metadataId} = bind.data.replies[0].createDeveloperMetadata.developerMetadata;
+    ]}}).catch(error => { report('ASSOCIAZIONE', error); throw error; });
+    const metadataId = bind.data.replies?.[0]?.createDeveloperMetadata?.developerMetadata?.metadataId;
+    if (!Number.isSafeInteger(metadataId) || metadataId < 1) {
+      report('RIFERIMENTO_ASSENTE');
+      throw Error('Riferimento riga non valido');
+    }
     const dataFilter = {developerMetadataLookup:{metadataId}};
+    let stage = 'LETTURA';
     try {
       const snapshot = await this.#retry(() => api.values.batchGetByDataFilter({spreadsheetId, requestBody:{
-        dataFilters:[dataFilter], valueRenderOption:'UNFORMATTED_VALUE', dateTimeRenderOption:'SERIAL_NUMBER'
+        dataFilters:[dataFilter], majorDimension:'ROWS', valueRenderOption:'UNFORMATTED_VALUE', dateTimeRenderOption:'SERIAL_NUMBER'
       }}), 'verifica riga');
       const current = snapshot.data.valueRanges?.[0]?.valueRange?.values?.[0];
-      if (!current || !matches(current)) return false;
+      if (!current || !matches(current)) {
+        report(current ? 'RIGA_CAMBIATA' : 'RIGA_ASSENTE');
+        return false;
+      }
+      stage = 'SCRITTURA';
       const written = await this.#retry(() => api.values.batchUpdateByDataFilter({spreadsheetId, requestBody:{
-        valueInputOption:'RAW', data:[{dataFilter, values:[values]}]
+        valueInputOption:'RAW', data:[{dataFilter, majorDimension:'ROWS', values:[values]}]
       }}), 'scrittura riga');
-      return written.data.totalUpdatedRows === 1;
+      if (written.data.totalUpdatedRows === 1) return true;
+      report('SCRITTURA_NON_CONFERMATA');
+      return false;
+    } catch (error) {
+      report(stage, error);
+      throw error;
     } finally {
       await this.#retry(() => api.batchUpdate({spreadsheetId, requestBody:{requests:[
         {deleteDeveloperMetadata:{dataFilter}}
-      ]}}), 'rilascio riferimento riga');
+      ]}}), 'rilascio riferimento riga').catch(error => { report('RILASCIO', error); throw error; });
     }
   }
 
@@ -208,7 +229,7 @@ export class GoogleSheet {
     const hits = values.map((r, i) => String(r[0] ?? '').trim() === id ? i : -1).filter(i => i >= 0);
     if (hits.length > 1) throw new Error(`ID duplicato ${id}: nessuna scrittura consentita`);
     const idx = hits[0] ?? -1;
-    if (idx < 0) return false;
+    if (idx < 0) { this.log?.sheetWrite?.('ID_ASSENTE', 0); return false; }
     if ([status,note,action].every(value => value === undefined)) return true;
     return this.#writeRow(idx + 2, v => String(v[5] ?? '').trim() === id && (!expected || (
       String(v[3] ?? '').trim().toUpperCase() === String(expected.status ?? '').trim().toUpperCase()

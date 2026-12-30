@@ -24,7 +24,13 @@ export class Scheduler {
     if (this.running || this.stopping) return;
     this.running = true;
     this.sentInTick = false;
-    try { await this.#tick(); } finally { this.running = false; }
+    this.writeFailed = false;
+    try {
+      await this.#tick();
+      if (this.writeFailed && this.cfg.reportClaimFailures) {
+        throw Object.assign(new Error('Esito non registrato sul foglio'), { code: 'SHEET_RESULT' });
+      }
+    } finally { this.running = false; }
   }
 
   async #tick() {
@@ -306,8 +312,13 @@ export class Scheduler {
   }
   async #finish(r, status, note) {
     await this.state.set(r.id, { finalStatus: status, finalNote: note });
-    try { await this.sheet.update(r.id, { status, note }); }
-    catch (e) { this.log.warn(`Stato non scritto: ${e.message}. Verrà recuperato dal registro.`); }
+    try {
+      if (await this.sheet.update(r.id, { status, note }) !== false) return;
+    } catch {
+      // The journal remains authoritative. Never re-send because a status write failed.
+    }
+    this.writeFailed = true;
+    this.log.warn('Stato non confermato sul foglio. Esito conservato nel registro.');
   }
   async #resolve(label) {
     if (this.rubrica.get(norm(label)) === null) throw new Error('Nome ambiguo in Rubrica. Distingui le voci prima di riprovare.');

@@ -3,6 +3,7 @@ import {randomUUID,createHash} from 'node:crypto';
 import {pendingRows} from './pending-work.mjs';
 const minute=60000, name='automatic-v1';
 export function diagnosis(e,stage){
+  if(e?.code==='SHEET_RESULT')return 'ESITO_FOGLIO';
   if(e?.code==='SHEET_CLAIM')return 'PRENOTAZIONE_FOGLIO';
   const msg=String(e?.message||'');
   if(e?.code==='SESSION_BUSY'||msg==='Session already in use')return 'SESSIONE_OCCUPATA';
@@ -131,7 +132,7 @@ export async function execute(db,token,cfg,run){
   const elapsed=Date.now()-at;
   const current=await snapshot(db);
   if(current.state.token!==token||current.state.phase!=='running')return;
-  const next=reason && reason!=='PRENOTAZIONE_FOGLIO'?fault(s,reason,elapsed):{
+  const next=reason && !['PRENOTAZIONE_FOGLIO','ESITO_FOGLIO'].includes(reason)?fault(s,reason,elapsed):{
     retries:s.retries||{},completed:s.batch?.filter(x=>!deferred.has(x.identity)).map(x=>x.key)||[],at:Date.now(),elapsed,rowReason:reason,reason
   };
   if(reason)console.warn('Ritmo',reason,'righe',s.batch?.map(x=>x.row),elapsed);

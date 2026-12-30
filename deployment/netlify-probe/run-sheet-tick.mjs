@@ -6,7 +6,10 @@ import { createBlobJournal } from './blob-journal.mjs';
 import { withNetlifySession } from './netlify-session.mjs';
 
 // Scheduler messages can include names, numbers and text. Keep them off provider logs.
-const privateLog = { info() {}, warn() {}, error() {} };
+const privateLog = {
+  info() {}, warn() {}, error() {},
+  sheetWrite(stage, status) { console.warn('Ritmo: scrittura foglio', stage, status); },
+};
 
 export async function runSheetTick({ eligible, env, blobs, journal, key, bufferJSON, openWhatsApp, attachments, canContinue, selfTest = false, leaseMs, maxRunMs }) {
   if (!env.SHEET_ID || !env.GOOGLE_SERVICE_ACCOUNT_JSON) throw new Error('Configurazione Fogli incompleta');

@@ -70,3 +70,30 @@ test('adattatore Google: sondaggio aggiunge H senza modificare l’append dei me
 test('migrazione foglio: G occupata viene segnalata senza sovrascriverla',async()=>{
   const s=fixture();let writes=0;s.api={spreadsheets:{get:async()=>({data:{sheets:['Messaggi','Rubrica','Gruppi'].map(title=>({properties:{title}}))}}),values:{get:async()=>({data:{values:[['Dati personali']]}}),update:async()=>writes++}}};await assert.rejects(s.ensureTabs(),/colonna G è occupata/);assert.equal(writes,0);
 });
+
+test('il log di scrittura espone solo fase e codice, conserva la protezione contro righe spostate', async () => {
+  const sheet = fixture(), logs=[];
+  sheet.log.sheetWrite = (...args) => logs.push(args);
+  sheet.messageSheetId=0;
+  let released=false;
+  sheet.api={spreadsheets:{
+    batchUpdate:async ({requestBody:{requests:[request]}})=>{
+      if(request.deleteDeveloperMetadata){released=true;return {};}
+      return {data:{replies:[{createDeveloperMetadata:{developerMetadata:{metadataId:5}}}]}};
+    },
+    values:{
+      get:async()=>({data:{values:[['demo']]}}),
+      batchGetByDataFilter:async ({requestBody})=>{
+        assert.equal(requestBody.majorDimension,'ROWS');
+        return {data:{valueRanges:[{valueRange:{values:[['','','','','','demo']]}}]}};
+      },
+      batchUpdateByDataFilter:async ({requestBody})=>{
+        assert.equal(requestBody.data[0].majorDimension,'ROWS');
+        throw Object.assign(Error('informazione privata'),{response:{status:403}});
+      }
+    }
+  }};
+  await assert.rejects(sheet.update('demo',{status:'SCADUTO'}));
+  assert.deepEqual(logs,[['SCRITTURA',403]]);
+  assert.ok(released);
+});
