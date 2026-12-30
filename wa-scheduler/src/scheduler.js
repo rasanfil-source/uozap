@@ -1,8 +1,12 @@
 import crypto from 'node:crypto';
 import { normalizePoll } from './poll.js';
-import { isSimulationId } from './message-id.js';
+import { isLiveId, isSimulationId, messageId } from './message-id.js';
 import { formatLocal, looksLikePhone, normalizePhone, norm, parseSheetDate, randBetween, sleep as realSleep, splitRecipients } from './util.js';
 
+const halted = r => ['ANNULLATO', 'CANCELLATO', 'ELIMINATO', 'SOSPESO'].includes(statusOf(r));
+const transientLookup = e => ['ETIMEDOUT','ECONNRESET','EAI_AGAIN','ENETUNREACH'].includes(e.code)
+  || e.name === 'TimeoutError' || [408,429,502,503,504].includes(e.output?.statusCode ?? e.response?.status)
+  || /\b(?:timed? out|timeout)\b/i.test(e.message);
 const PENDING = new Set(['', 'DA INVIARE']);
 const statusOf = r => String(r.status ?? '').trim().toUpperCase();
 const blank = r => !r.date && !r.to.trim() && !r.text.trim();
@@ -38,28 +42,33 @@ export class Scheduler {
     const { rows } = await this.sheet.readMessages();
     const counts = new Map();
     for (const r of rows) if (r.id) counts.set(r.id, (counts.get(r.id) || 0) + 1);
-    const selected = this.cfg.eligible ? rows.filter(this.cfg.eligible) : rows;
-    const fresh = selected.filter(r => !blank(r) && !r.id);
-    for (const r of fresh) r.id = crypto.randomUUID();
+    const selected = rows.filter(r => (!this.cfg.eligible || this.cfg.eligible(r)) &&
+      !(this.cfg.dryRun && isLiveId(r.id)));
+    const fresh = selected.filter(r => !blank(r) && !r.id && PENDING.has(statusOf(r)));
+    for (const r of fresh) r.id = messageId(crypto.randomUUID(), { simulation: this.cfg.dryRun });
     await this.sheet.setIds(fresh);
 
     const usable = [];
     for (const r of selected) {
-      if (blank(r)) continue;
+      if (this.stopping) { this.cfg.eligible?.defer?.(r); continue; }
+      if (blank(r) || !r.id) continue;
       if (counts.get(r.id) > 1) {
-        await this.sheet.annotate?.(r.row, '⚠ ID duplicato: cancella Stato, Esito, ID e Azione solo nella COPIA da inviare.', r.id);
+        const note = '⚠ ID duplicato: cancella Stato, Esito, ID e Azione solo nella COPIA da inviare.';
+        if (r.note !== note) await this.sheet.annotate?.(r.row, note, r.id);
         this.log.warn(`ID duplicato ${r.id}: nessuna delle copie viene inviata.`);
         continue;
       }
       // A suspended cloud batch belongs to the journal of its original mode.
       const claimMode = /^in corso · (live|prova) · /.exec(r.note)?.[1];
       if (statusOf(r) === 'IN INVIO' && claimMode && claimMode !== (this.cfg.dryRun ? 'prova' : 'live')) continue;
+      if (halted(r)) continue;
       if (await this.#recover(r) === false) continue;
       usable.push(r);
     }
 
     const due = [];
     for (const r of usable) {
+      if (this.stopping) { this.cfg.eligible?.defer?.(r); continue; }
       const previous = await this.state.get(r.id);
       if (previous?.inflight || previous?.finalStatus === 'DA VERIFICARE') continue;
       if (!PENDING.has(statusOf(r))) continue;
@@ -72,16 +81,20 @@ export class Scheduler {
       else if (r.id.startsWith('poll-') && !r.poll) problem = 'mancano le opzioni del sondaggio nella colonna H';
       else if (!r.text.trim() && !r.id.startsWith('file-')) problem = 'manca il testo';
       else if (r.poll) {
-        try { r.poll = normalizePoll(r.poll); }
+        try {
+          r.poll = normalizePoll(r.poll);
+          if (r.id.startsWith('file-') || r.text.trim() !== r.poll.name)
+            problem = 'sondaggio incoerente. Controlla testo in C, tipo di messaggio e domanda in H';
+        }
         catch (error) { problem = error.message; }
+      }
+      if (!this.cfg.dryRun && isSimulationId(r.id) && when !== null && when <= this.now()) {
+        await this.#finish(r, 'SIMULATO', 'Riga creata in simulazione. Nessun invio reale.');
+        continue;
       }
       if (problem) { await this.#note(r, `⚠ ${problem}`); continue; }
       if (r.note.startsWith('⚠ ')) await this.#note(r, '');
       if (when > this.now()) continue;
-      if (!this.cfg.dryRun && isSimulationId(r.id)) {
-        await this.#finish(r, 'SIMULATO', 'Riga creata in simulazione. Nessun invio reale.');
-        continue;
-      }
       // A stale row needs no WhatsApp session, even during an outage.
       if (this.now() - (previous?.resumeAt || when) > this.cfg.maxLateMs) {
         await this.#process({ ...r, when, recipients: splitRecipients(r.to) }, true);
@@ -120,7 +133,7 @@ export class Scheduler {
       if (!st.decisionCode) { st.decisionCode = crypto.randomBytes(4).toString('hex'); await this.state.set(r.id, st); }
       const action = String(r.action || '').trim();
       const match = action.match(/^(RICEVUTO|NON RICEVUTO) ([a-f0-9]{8})$/);
-      if (match && match[2] === st.decisionCode && st.inflight && st.inflightJid) {
+      if (statusOf(r) === 'DA VERIFICARE' && match && match[2] === st.decisionCode && st.inflight && st.inflightJid) {
         const sent = Object.assign(Object.create(null), st.sent);
         const jids = { ...st.jids };
         if (match[1] === 'RICEVUTO') {
@@ -145,6 +158,19 @@ export class Scheduler {
       r.status = 'DA INVIARE'; r.action = ''; r.note = note; return;
     }
     if (statusOf(r) !== 'IN INVIO') return;
+    if (st?.reservation && !st.inflight && !st.finalStatus) {
+      // Only a matching reservation without a transport checkpoint is safe to repeat.
+      const { token, dryRun } = st.reservation;
+      if (token !== r.note || dryRun !== this.cfg.dryRun || r.pollError ||
+          st.fingerprint !== fingerprint(r, this.cfg.timezone)) {
+        await this.#finish(r, 'BLOCCATO', 'Prenotazione modificata. Verifica la riga e il registro.');
+        return false;
+      }
+      const note = 'Prenotazione interrotta prima dell’invio. Ripresa dei soli mancanti.';
+      if (!await this.sheet.update(r.id, { status: 'DA INVIARE', note }, r)) return false;
+      r.status = 'DA INVIARE'; r.note = note;
+      return;
+    }
     if (st?.finalStatus) {
       await this.#writeResult(r, st.finalStatus, st.finalNote || '');
       r.status = st.finalStatus; return;
@@ -187,10 +213,17 @@ export class Scheduler {
     }
     if (expiredOnly || this.stopping) return;
     const token = `in corso · ${this.cfg.dryRun ? 'prova' : 'live'} · ${this.instanceId} · ${this.now()}`;
+    const sent = Object.assign(Object.create(null), prev.sent);
+    const jids = Object.fromEntries(Object.entries(prev.jids || {}).filter(([, rec]) => sent[rec]));
+    const labels = Object.assign(Object.create(null), prev.labels);
     try {
-      const latest = await this.sheet.get(r.id);
+      // GoogleSheet.update already verifies the ID and the bound row before writing.
+      const latest = this.sheet.verifiesClaims ? r : await this.sheet.get(r.id);
       if (!latest || !PENDING.has(statusOf(latest)) ||
           (latest.text !== undefined && fingerprint(latest, tz) !== fp)) return false;
+      await this.state.set(r.id, { version: 3, fingerprint: fp, claimedAt: this.now(), sent, jids, labels,
+        reservation: { token, dryRun: this.cfg.dryRun },
+        inflight: null, inflightJid: null, finalStatus: null, finalNote: null });
       if (!(await this.sheet.update(r.id, { status: 'IN INVIO', note: token }, r))) throw Error('Riga non aggiornata');
       if (!(await this.#claimValid(r, token))) throw Error('Prenotazione non confermata');
     } catch (e) {
@@ -198,11 +231,6 @@ export class Scheduler {
       this.log.warn(`Prenotazione non riuscita: ${e.message}`);
       return false;
     }
-    const sent = Object.assign(Object.create(null), prev.sent);
-    const jids = Object.fromEntries(Object.entries(prev.jids || {}).filter(([, rec]) => sent[rec]));
-    const labels = Object.assign(Object.create(null), prev.labels);
-    await this.state.set(r.id, { version: 3, fingerprint: fp, claimedAt: this.now(), sent, jids, labels,
-      inflight: null, inflightJid: null, finalStatus: null, finalNote: null });
     const failed = Object.create(null);
     let attachment;
     if (r.id.startsWith('file-') && !this.cfg.dryRun) {
@@ -233,7 +261,7 @@ export class Scheduler {
         if (!(await this.wa.waitReady(30_000))) throw Object.assign(new Error('WhatsApp non collegato'), { definitelyNotSent: true });
       } catch (e) {
         if (e.fatal) throw e;
-        if (e.definitelyNotSent) retrySafe = true;
+        if (e.definitelyNotSent || transientLookup(e)) retrySafe = true;
         failed[rec] = e.message;
         continue;
       }
@@ -249,10 +277,17 @@ export class Scheduler {
       }
       await this.guard.assert();
       if (!(await this.#claimValid(r, token))) {
+        const changed = await this.sheet.get(r.id);
+        if (!changed || halted(changed)) return;
         await this.#finish(r, 'BLOCCATO', 'Riga modificata o prenotazione cambiata durante l\'invio. Verifica lo storico prima di riprendere.'); return;
       }
+      if (this.stopping && this.cfg.continueAfterTimeBudget) {
+        this.cfg.eligible?.defer?.(r);
+        await this.state.set(r.id, { resumePending: true });
+        return;
+      }
       const decisionCode = crypto.randomBytes(4).toString('hex');
-      await this.state.set(r.id, { inflight: rec, inflightJid: jid, decisionCode, labels });
+      await this.state.set(r.id, { reservation: null, inflight: rec, inflightJid: jid, decisionCode, labels });
       if (this.guard.canContinue) {
         let allowed = false;
         try {
@@ -316,7 +351,7 @@ export class Scheduler {
     return current.text === undefined || fingerprint(current, this.cfg.timezone) === fingerprint(r, this.cfg.timezone);
   }
   async #finish(r, status, note) {
-    await this.state.set(r.id, { finalStatus: status, finalNote: note });
+    await this.state.set(r.id, { reservation: null, finalStatus: status, finalNote: note });
     await this.#writeResult(r, status, note);
   }
   async #writeResult(r, status, note) {
@@ -330,8 +365,9 @@ export class Scheduler {
   }
   async #resolve(label) {
     if (norm(label) === 'me stesso' && this.wa.selfJid) return this.wa.selfJid();
-    if (this.rubrica.get(norm(label)) === null) throw new Error('Nome ambiguo in Rubrica. Distingui le voci prima di riprovare.');
-    const value = this.rubrica.get(norm(label)) ?? label;
+    const direct = looksLikePhone(label) || /@(g\.us|s\.whatsapp\.net|lid)$/.test(label);
+    if (!direct && this.rubrica.get(norm(label)) === null) throw new Error('Nome ambiguo in Rubrica. Distingui le voci prima di riprovare.');
+    const value = direct ? label : this.rubrica.get(norm(label)) ?? label;
     if (/@(g\.us|s\.whatsapp\.net|lid)$/.test(value)) return value;
     if (looksLikePhone(value)) {
       const digits = normalizePhone(value, this.cfg.defaultCountryCode);

@@ -4,14 +4,14 @@ import {registerHooks} from 'node:module';
 import {EventEmitter} from 'node:events';
 
 test('adattatore cloud con socket fittizio, isolamento gruppi e conferme di testo, file e sondaggi',async t=>{
-  const cache=new Map(),calls=[];
-  let fetches=0,confirm=true;
+  const calls=[];
+  let fetches=0,confirm=true,subject='Prova';
   const fake=({auth})=>{
     const ev=new EventEmitter();
     queueMicrotask(()=>ev.emit('connection.update',{connection:'open'}));
     return {ev,end(){},groupFetchAllParticipating:async()=>{
       fetches++;
-      return [{id:auth.creds.me.id+'-group',subject:'Prova'}];
+      return [{id:auth.creds.me.id+'-group',subject}];
     },async sendMessage(jid,body){calls.push([jid,body]);return confirm?{key:{id:'local'}}:undefined}};
   };
   globalThis.testSocket=fake;
@@ -21,17 +21,23 @@ test('adattatore cloud con socket fittizio, isolamento gruppi e conferme di test
   }});
   t.after(()=>{hooks.deregister();delete globalThis.testSocket});
   const {cloudWhatsApp}=await import('../cloud-whatsapp.mjs');
-  const open=id=>cloudWhatsApp({restore:async()=>({creds:{me:{id}},keys:{}})},cache,async()=>{});
-  const first=open('first');
+  const open=id=>cloudWhatsApp({restore:async()=>({creds:{me:{id}},keys:{}})},async()=>{});
+  subject='Vecchio';
+  const previous=open('first');
+  assert.equal((await previous.findGroups('Vecchio')).length,1);
+  await previous.close();
+  subject='Prova';
+  const first=cloudWhatsApp({restore:async()=>({creds:{me:{id:'first'}},keys:{}})},async()=>{throw Error('sheet')});
   await assert.rejects(first.sendText('a','x'),e=>e.definitelyNotSent===true);
   await first.prepare();
   assert.equal((await first.findGroups('prova'))[0].id,'first-group');
+  assert.deepEqual(await first.findGroups('Vecchio'),[]);
   await first.close();
   const second=open('second');
   await second.prepare();
   assert.equal((await second.findGroups('prova'))[0].id,'second-group');
   await second.findGroups('prova');
-  assert.equal(fetches,2);
+  assert.equal(fetches,3);
   await second.sendText('a','ciao');
   await second.sendText('b','foto',{type:'image/png',buffer:Buffer.from('test')});
   await second.sendText('c','file',{type:'application/pdf',name:'test.pdf',buffer:Buffer.from('file')});

@@ -6,6 +6,12 @@
 - Ripristinata la PWA autonoma in `/app/`. Nel riquadro di avviso il comando «Aggiorna» mantiene il margine e va a capo se necessario. Il QR resta nel pannello.
 - Rimossi i prototipi dismessi e le loro dipendenze. Aggiunti test di flusso e prove del layout con testo ingrandito.
 
+## Correzioni prima della pubblicazione
+
+- Inserimento diretto in A–C, cambio di modalità in pausa e conferma della coda prima della ripresa reale. Separazione delle righe di prova, gestione delle risposte tardive e protezione degli annullamenti.
+- Recupero delle prenotazioni interrotte, limiti per le chiamate a Fogli e controlli su numeri, gruppi, sondaggi e liste. Le risposte incerte restano bloccate.
+- Avvisi completi, segnale di attività locale indipendente dal ciclo di lavoro e controllo automatico della demo.
+
 Le voci seguenti descrivono le versioni storiche del worker locale.
 
 # 2.0.1

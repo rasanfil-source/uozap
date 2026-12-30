@@ -443,7 +443,8 @@ async function render(data) {
   if(data.sheetId) $('sheet').href='https://docs.google.com/spreadsheets/d/'+encodeURIComponent(data.sheetId)+'/edit';
   $('health').textContent=demo?'Anteprima con dati di esempio. Puoi provare la programmazione. I dati restano in memoria fino a quando chiudi o ricarichi la pagina.':
     [status.label+'.',status.next,
-      last?'Ultimo controllo del timer alle '+local(last).time+'.':'',data.health?.message].filter(Boolean).join(' ');
+      last?'Ultimo controllo del timer · '+new Date(last).toLocaleString('it-IT',{timeZone:'Europe/Rome'})+'.':'',
+      data.health?.at && Date.now()-data.health.at>=86400000?'Verifica WhatsApp da aggiornare.':data.health?.message].filter(Boolean).join(' ');
   showMessages();
   updateControls();
 }
@@ -580,4 +581,10 @@ if(!demo) {
   $('footText').textContent='Dati di esempio. Nessun messaggio verrà inviato.';
 }
 refresh();
-setInterval(sync,60000);
+let idleMinutes=0;
+setInterval(()=>{
+  if(document.hidden || saving)return;
+  if(available && !lists?.upcoming?.length && ++idleMinutes<3){paintTime();return;}
+  idleMinutes=0;
+  sync();
+},60000);

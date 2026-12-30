@@ -9,6 +9,20 @@
 
 Dal pannello puoi anche programmare un sondaggio con due opzioni diverse, entrambe selezionabili, oppure un allegato JPEG, PNG, PDF, DOC o DOCX fino a 4.000.000 byte. Le liste accettano fino a 256 numeri internazionali distinti. Dopo la migrazione delle liste su Fogli usa il collegamento di gestione del pannello. Se una lista cambia durante la composizione riapri e ricontrolla i destinatari. Le righe già salvate mantengono i destinatari registrati.
 
+## Programmare direttamente da Google Fogli
+
+Apri la scheda **Messaggi** e usa una riga nuova. Puoi farlo anche dal telefono, senza aprire la PWA.
+
+| A · Data e ora italiana | B · Destinatario | C · Testo |
+|---|---|---|
+| 15/02/2027 10:30 | Me stesso | Ricordami la riunione |
+
+Scegli una data futura. Usa il formato `gg/mm/aaaa hh:mm` e conserva il prefisso internazionale dei numeri formattando B come testo normale. Puoi scrivere un nome della Rubrica, un numero, un gruppo o più destinatari separati da punto e virgola. Un numero esplicito ha la precedenza su una voce omonima della Rubrica. Lascia **D–H vuote**. Conserva intestazione e storico. Per allegati e sondaggi usa il pannello.
+
+Con la programmazione attiva, la modifica di `Messaggi` fa ricalcolare la sveglia da Apps Script. In modalità reale una riga futura può avere F vuota fino all’elaborazione. Se sposti l’orario di una riga ancora da prenotare, la sveglia viene ricalcolata. La PWA visibile rilegge la coda ogni minuto e ogni tre minuti se vuota. Puoi sempre premere **Aggiorna**.
+
+Puoi scrivere durante una pausa. Alla ripresa conta l’orario originale. Ogni cambio di modalità lascia la programmazione in pausa. Prima del cambio il motore assegna gli ID mancanti alle righe manuali in attesa, conservando la modalità in cui le trova. Evita modifiche contemporanee durante il cambio. Verifica le vecchie righe importate o con ID non standard. Per riprendere in modalità reale il pannello mostra anche gli arretrati e chiede conferma. Se la coda cambia nel frattempo, ricontrollala.
+
 ## Foglio e recupero
 
 Il pannello mostra le ultime 40 righe compilate. Per il controllo completo apri il foglio. Mantieni le schede `Messaggi`, `Rubrica` e `Gruppi`. Per una riga di testo manuale usa solo A (data e ora), B (destinatari) e C (testo). D ed E contengono stato ed esito, F l’ID, G l’eventuale decisione e H i dati dei sondaggi. Consulta lo [schema completo](../../wa-scheduler/README.md#2-il-foglio). Non ordinare fisicamente né cancellare le righe durante il lavoro del motore.
@@ -24,9 +38,15 @@ Il pannello mostra le ultime 40 righe compilate. Per il controllo completo apri 
 | PRENOTAZIONE_FOGLIO o ESITO_FOGLIO | Nel primo caso verifica la possibilità di scrivere prima dell’invio. Nel secondo controlla anche la chat perché il messaggio potrebbe essere già partito. |
 | Tentativi esauriti o protezione attiva | Correggi la causa e verifica tutte le righe interessate prima di usare **Riattiva i controlli automatici**. Il riarmo è distinto dalla ripresa dopo una pausa. |
 
+### Ripresa e costi
+
+La prenotazione registra l’identità della riga prima di scrivere `IN INVIO`. Il motore recupera un’interruzione precedente al trasporto soltanto se registro, tentativo, modalità e contenuto coincidono. Un timeout durante la ricerca del numero può essere ritentato. Un invio con conferma mancante resta in verifica. Se il salvataggio è riuscito ma la sveglia tarda, conserva la riga e controlla il timer.
+
+Ogni istanza del worker limita separatamente letture e scritture su Fogli a 48 per finestra mobile di 60 secondi. Altri processi possono consumare quota sullo stesso account. In caso di coda lunga sono possibili ritardi. I registri, le chiavi delle richieste e gli allegati non vengono eliminati automaticamente. Prima di ogni pulizia verifica le dipendenze dalle righe pendenti o con esito incerto e conserva una copia di sicurezza.
+
 ## Prova controllata
 
-La modalità vale per l’intera coda. Anche la simulazione può modificare lo stato di righe reali. I tentativi esauriti in una modalità non escludono la stessa riga nell’altra. Prima del cambio, a motore fermo, usa `SOSPESO` anche per le righe con prenotazione fallita dopo aver verificato che nulla sia partito. Parti in pausa, controlla il foglio e isola eventuali righe estranee prima di proseguire. Con un esito in sospeso chiarisci prima cosa è già partito.
+Una riga con ID di prova non viene inviata realmente. Una riga con ID reale generato da Ritmo rimane in attesa durante le simulazioni. I tentativi esauriti sulla stessa riga invariata restano bloccati anche cambiando modalità. Prima di una prova metti in pausa, controlla il foglio e isola le altre righe con `SOSPESO` dopo averne verificato gli esiti.
 
 1. Seleziona **Simulazione**, crea una sola riga futura di prova e riprendi. Verifica che il motore aggiorni la riga fino a `SIMULATO` senza traffico verso il destinatario.
 2. Metti in pausa, verifica il collegamento WhatsApp e ricontrolla la coda. Solo dopo l’autorizzazione all’invio reale seleziona **Invii reali**, crea una nuova riga futura per **Me stesso** e riprendi.

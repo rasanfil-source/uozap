@@ -24,8 +24,9 @@ let toastTimer;
 function toast(message){ $('#toast-text').textContent=message; $('#toast').hidden=false; clearTimeout(toastTimer); toastTimer=setTimeout(()=>$('#toast').hidden=true,5000); }
 async function api(url, options={}) {
   const res=await fetch(url,{...options,headers:{'Content-Type':'application/json','X-WA-Client':'dashboard',Authorization:`Bearer ${accessToken}`,...options.headers}});
-  const result=await res.json();
-  if(!res.ok){ if(res.status===401 && !$('#login-dialog').open)$('#login-dialog').showModal(); throw new Error(result.error || 'Qualcosa non ha funzionato. Riprova.'); }
+  const result=await res.json().catch(()=>null);
+  if(!res.ok){ if(res.status===401 && !$('#login-dialog').open)$('#login-dialog').showModal(); throw new Error(result?.error || 'Qualcosa non ha funzionato. Riprova.'); }
+  if(!result)throw new Error('Risposta non valida dalla dashboard.');
   return result;
 }
 const post = (url,payload)=>api(url,{method:'POST',body:JSON.stringify(payload)});
@@ -122,14 +123,17 @@ function renderView(){
   }else{
     panel.append(el('h2','','Il tuo spazio, come lo vuoi tu.'));
     const settings=[['Modalità',data.demo?'Demo interattiva':data.dryRun?'Prova · nessun invio reale':'Invio reale','Il passaggio agli invii reali si effettua nella configurazione del worker.'],['Fuso orario',data.timezone,'Tutti gli orari sono interpretati in questo fuso, anche da un altro dispositivo.'],['Connessione',data.demo?'Nessun account collegato':data.ready?'WhatsApp collegato':data.workerAlive?'Worker attivo':'Worker non rilevato','La dashboard legge lo stato del worker; non abbina il tuo numero.'],['Accesso','Privato, su questo computer','Su un server usa un tunnel SSH. La dashboard non è pubblicata su Internet.'],['Esiti incerti','Conferma per destinatario','Una conferma riguarda soltanto la persona indicata. Gli altri restano in coda.']];
+    if(!data.demo)settings.push(['Ultimo ciclo concluso',data.lastCompleted?new Date(data.lastCompleted).toLocaleString('it-IT',{timeZone:data.timezone}):'Non ancora registrato','Il segnale di attività continua anche durante le elaborazioni lunghe.']);
     for(const [label,value,hint] of settings){const r=el('div','settings-row'),l=el('div');l.append(el('strong','',label),el('small','',hint));r.append(l,el('span','settings-value',value));panel.append(r);}
   }
 }
+let generation=0;
 async function refresh(showNotice=false){
+  const token=++generation;
   $('#refresh').disabled=true;
-  try{data=await api('/api/state');render();if(showNotice)toast('Agenda aggiornata. Tutto al suo posto.');}
-  catch(e){if(!$('#login-dialog').open){toast(e.message);if(!data){const empty=el('div','empty');empty.append(icon('alert'),el('h3','','La tua agenda non è disponibile.'),el('p','',e.message));$('#message-list').replaceChildren(empty);}}}
-  finally{$('#refresh').disabled=false;}
+  try{const next=await api('/api/state');if(token!==generation)return;data=next;render();if(showNotice)toast('Agenda aggiornata. Tutto al suo posto.');}
+  catch(e){if(token===generation && !$('#login-dialog').open){toast(e.message);if(!data){const empty=el('div','empty');empty.append(icon('alert'),el('h3','','La tua agenda non è disponibile.'),el('p','',e.message));$('#message-list').replaceChildren(empty);}}}
+  finally{if(token===generation)$('#refresh').disabled=false;}
 }
 function openCompose(copy={}){
   if(!data)return;

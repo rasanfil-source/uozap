@@ -33,18 +33,19 @@ export function revision(numbers){
 export async function migrate(db,api,spreadsheetId){
   const record=await db.getWithMetadata('lists',{type:'json'});
   const src=record?.data||{};
-  if(!record?.etag||Object.keys(src).length!==1||!/^cineforum$/i.test(Object.keys(src)[0]))
-    throw new ListError('Serve una sola lista di origine Cineforum nel motore.');
-  const name=Object.keys(src)[0],numbers=legacy(src)[name];
-  if(!numbers?.length)throw new ListError('Lista vuota.');
+  if(!record?.etag||Number.isInteger(src._sheetId)||!Object.values(src).every(Array.isArray))
+    throw new ListError('Origine non disponibile o già trasferita.');
+  const lists=Object.entries(legacy(src));
+  if(!lists.length || lists.length!==Object.keys(src).length)throw new ListError('Lista vuota.');
+  const rows=[columns,...lists.flatMap(([name,numbers])=>numbers.map(n=>[name,n,'','SI']))];
+  const rowCount=Math.max(1000,rows.length);
   const meta=await api.get({spreadsheetId,fields:'sheets(properties(sheetId,title))'});
   const existing=meta.data.sheets.find(s=>s.properties.title==='Liste');
   const sheetId=existing?.properties.sheetId??randomInt(1,2147483647);
-  const rows=[columns,...numbers.map(n=>[name,n,'','SI'])];
   if(!existing){
-    const range={sheetId,startRowIndex:1,endRowIndex:1000,startColumnIndex:1,endColumnIndex:2};
+    const range={sheetId,startRowIndex:1,endRowIndex:rowCount,startColumnIndex:1,endColumnIndex:2};
     await api.batchUpdate({spreadsheetId,requestBody:{requests:[
-      {addSheet:{properties:{sheetId,title:'Liste',gridProperties:{frozenRowCount:1,rowCount:1000,columnCount:4}}}},
+      {addSheet:{properties:{sheetId,title:'Liste',gridProperties:{frozenRowCount:1,rowCount,columnCount:4}}}},
       {repeatCell:{range,cell:{userEnteredFormat:{numberFormat:{type:'TEXT'}}},fields:'userEnteredFormat.numberFormat'}},
       {updateCells:{start:{sheetId,rowIndex:0,columnIndex:0},rows:rows.map(r=>({values:r.map(stringValue=>({userEnteredValue:{stringValue}}))})),fields:'userEnteredValue'}},
       {setDataValidation:{range:{...range,startColumnIndex:3,endColumnIndex:4},rule:{condition:{type:'ONE_OF_LIST',values:['SI','NO'].map(userEnteredValue=>({userEnteredValue}))},strict:true,showCustomUi:true}}},
@@ -53,8 +54,8 @@ export async function migrate(db,api,spreadsheetId){
   }
   const check=(await api.values.get({spreadsheetId,range:"'Liste'!A:D",valueRenderOption:'FORMULA'})).data.values||[];
   if(check.length!==rows.length||rows.some((r,i)=>r.some((v,j)=>v!==(check[i]?.[j]??''))))
-    throw new ListError('Il foglio Liste non coincide con Cineforum. Nessuna sovrascrittura.');
+    throw new ListError('Il foglio Liste non coincide con le liste originali. Nessuna sovrascrittura.');
   const result=await db.setJSON('lists',{_sheetId:sheetId,_archive:src},{onlyIfMatch:record.etag});
   if(!result.modified)throw new ListError('Origine cambiata. Verifica le liste prima di riprovare.');
-  return {count:numbers.length,sheetId};
+  return {count:rows.length-1,sheetId};
 }

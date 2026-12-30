@@ -39,10 +39,16 @@ async function main() {
     log.warn('=== MODALITÀ REALE: i messaggi vengono inviati su WhatsApp. ===');
   }
 
-  let stopping = false;
+  let stopping = false, heartbeat, lastCompleted;
+  function report() {
+    atomicJson(path.join(cfg.dataDir, 'runtime.json'), {
+      updatedAt: Date.now(), lastCompleted, dryRun: cfg.dryRun, ready: wa.isReady(), stopping
+    });
+  }
   async function shutdown(signal) {
     if (stopping) return;
     stopping = true;
+    clearInterval(heartbeat);
     scheduler.stopping = true;
     log.info(`${signal}: mi fermo (finisco l'invio in corso)...`);
     const t0 = Date.now();
@@ -70,6 +76,10 @@ async function main() {
   }
 
   await wa.connect();
+  heartbeat = setInterval(() => {
+    try { report(); } catch { log.warn('Segnale di attività non salvato.'); }
+  }, 30000);
+  heartbeat.unref();
   log.info(`Avviato. Controllo il foglio ogni ${cfg.pollMs / 1000} s (fuso ${cfg.timezone}).`);
 
   // Guardiano: se WhatsApp resta scollegato troppo a lungo (e l'abbinamento esiste), esce con errore e systemd riavvia il programma.
@@ -95,7 +105,8 @@ async function main() {
   while (!stopping) {
     try {
       await scheduler.tick();
-      atomicJson(path.join(cfg.dataDir, 'runtime.json'), { updatedAt: Date.now(), dryRun: cfg.dryRun, ready: wa.isReady(), stopping });
+      lastCompleted = Date.now();
+      report();
     } catch (e) {
       log.error(`Errore nel ciclo: ${e.message}`);
       if (e.fatal) { await wa.close(); process.exit(78); }

@@ -1,4 +1,5 @@
 import { maxLateMs } from './timing.mjs';
+import { formatLocal } from '../../wa-scheduler/src/util.js';
 import { Scheduler } from '../../wa-scheduler/src/scheduler.js';
 import { GoogleSheet } from '../../wa-scheduler/src/sheet.js';
 import { DryRunWhatsApp } from '../../wa-scheduler/src/whatsapp.js';
@@ -33,7 +34,7 @@ export async function runSheetTick({ eligible, env, blobs, journal, key, bufferJ
   return withNetlifySession({ blobs, key, sessionId: 'ritmo', bufferJSON, leaseMs }, async store => {
     const state = createBlobJournal({ blobs: journal, key, dryRun: cfg.dryRun });
     const wa = cfg.dryRun ? new DryRunWhatsApp(cfg, privateLog) :
-      await openWhatsApp(store, state, groups => sheet.writeGroups(groups, new Date().toISOString()));
+      await openWhatsApp(store, groups => sheet.writeGroups(groups, formatLocal(Date.now(), cfg.timezone)));
     if (attachments) wa.loadAttachment = attachments.load;
     const scheduler=new Scheduler({sheet,wa,state,cfg,log:privateLog,guard:{assert:store.assertOwner,canContinue}});
     const stop=maxRunMs?setTimeout(()=>{scheduler.stopping=true;},maxRunMs):undefined;

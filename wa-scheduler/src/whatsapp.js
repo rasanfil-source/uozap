@@ -257,9 +257,7 @@ export class WhatsApp {
   async findGroups(name) {
     const n = norm(name);
     const match = (list) => list.filter((g) => norm(g.subject) === n);
-    let hits = match(await this.listGroups());
-    if (!hits.length) hits = match(await this.listGroups({ force: true }));
-    return hits;
+    return match(await this.listGroups({ force: true }));
   }
 
   async sendText(jid, text) {

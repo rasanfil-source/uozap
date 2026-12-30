@@ -6,6 +6,7 @@ Ritmo salva i messaggi in Google Fogli. Il motore li elabora all’orario italia
 
 | Voglio… | Dove andare |
 |---|---|
+| Programmare da Google Fogli | In `Messaggi` compila A, B e C su una riga nuova. [Esempio e gestione della pausa](deployment/netlify-probe/README.md#programmare-direttamente-da-google-fogli) |
 | Scrivere un messaggio o consultare lo storico | PWA del sito pannello, percorso `/app/`. Per installarla apri questo percorso sul telefono. |
 | Mettere in pausa, cambiare modalità, vedere il QR | Radice `/` dello stesso sito, anche da Opzioni → Pannello di controllo. Il vecchio `/pairing.html` reindirizza qui. |
 | Configurare il cloud, gestire gli arretrati o fare una prova | [Guida operativa cloud](deployment/netlify-probe/README.md) |

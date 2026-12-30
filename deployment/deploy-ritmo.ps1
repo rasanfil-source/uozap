@@ -16,6 +16,10 @@ try {
   foreach($suite in @((Join-Path $PSScriptRoot '../wa-scheduler'),$project)) {
     Push-Location $suite
     try {
+      if ($suite -ne $project) {
+        & $node scripts/check.mjs
+        if($LASTEXITCODE -ne 0){throw 'Anteprima o sintassi non valida.'}
+      }
       $files=@(Get-ChildItem -LiteralPath 'test' -File | Where-Object { $_.Name -match '\.test\.m?js$' } | ForEach-Object { $_.FullName })
       if(!$files.Count){throw 'Test mancanti'}
       & $node --test --test-timeout=20000 @files

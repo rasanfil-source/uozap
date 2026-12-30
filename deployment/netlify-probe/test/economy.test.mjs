@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {schedule,execute,reset,snapshot,summary,diagnosis} from '../economy.mjs';
+import {plan,schedule,execute,reset,snapshot,summary,diagnosis} from '../economy.mjs';
 function rig(t){
   let record,ver=0,now=Date.UTC(2026,11,24),old=Date.now;
   Date.now=()=>now;t.after(()=>Date.now=old);
@@ -136,4 +136,15 @@ test('una pausa tra prenotazione e avvio non riarma righe isolate',async t=>{
   await r.tick();
   assert.deepEqual(r.state().batch.map(x=>x.row),[3]);
   assert.deepEqual(summary(r.state()).isolated,[2]);
+});
+
+test('un cambio modalità non riapre una riga isolata, anche tra lavoro e consuntivo',()=>{
+  const now=Date.now(), rows=[['24/12/2026 00:00','demo','ciao','','','abc']];
+  const live={dryRun:false}, sim={dryRun:true};
+  const {key}=plan(rows,live,{},now).batch[0];
+  const state={retries:{[key]:{row:2,count:3,next:now}},completed:[key],at:now};
+  const switched=plan(rows,sim,state,now);
+  assert.deepEqual(switched.batch,[]);
+  assert.deepEqual(summary(switched).isolated,[2]);
+  assert.deepEqual(plan(rows,live,switched,now).batch,[]);
 });

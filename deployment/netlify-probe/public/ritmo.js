@@ -1,12 +1,17 @@
 const $=id=>document.getElementById(id);let state,refreshTimer;
-function alertMessage(text){$('alert').textContent=text;$('alert').hidden=!text;}
-async function api(data){const r=await fetch('/.netlify/functions/ritmo-api',{method:data?'POST':'GET',headers:data?{'content-type':'application/json'}:{},body:data?JSON.stringify(data):undefined,cache:'no-store'});if(r.status===409)throw new Error((await r.json()).error);if(r.status===400)throw new Error('Controlla che l’orario sia futuro e verifica destinatari e allegato.');if(!r.ok)throw new Error(r.status===401?'Accedi a Netlify con il tuo account, poi ricarica questa pagina.':'Servizio non disponibile. Prima di ripetere una modifica, controlla il foglio.');return r.json();}
+let generation=0, changing=false, notice='', readError='';
+function displayAlerts(){
+  $('alert').textContent=[notice,readError].filter(Boolean).join(' ');
+  $('alert').hidden=!$('alert').textContent;
+}
+function alertMessage(text){notice=text;displayAlerts();}
+async function api(data){const r=await fetch('/.netlify/functions/ritmo-api',{method:data?'POST':'GET',headers:data?{'content-type':'application/json'}:{},body:data?JSON.stringify(data):undefined,cache:'no-store'});if(r.status===409)throw new Error((await r.json()).error);if(r.status===400)throw new Error('Controlla che l’orario sia futuro e verifica destinatari e allegato.');if(!r.ok)throw new Error(r.status===404?'Percorso non disponibile. Verifica indirizzo e accesso a Netlify.':[401,403].includes(r.status)?'Accedi a Netlify con il tuo account, poi ricarica questa pagina.':'Servizio non disponibile. Prima di ripetere una modifica, controlla il foglio.');return r.json();}
 function formatDate(value){if(typeof value!=='number')return value;const d=new Date(Date.UTC(1899,11,30)+Math.round(value*86400000));return new Intl.DateTimeFormat('it-IT',{dateStyle:'short',timeStyle:'short',timeZone:'UTC'}).format(d);}
 function showEconomy(data){
   const g=data.economy;
   const migrated=Number.isInteger(data.listSheet);
   listButton.hidden=migrated;
-  migrateButton.hidden=migrated||data.lists?.length!==1||!/^cineforum$/i.test(data.lists?.[0]);
+  migrateButton.hidden=migrated||!data.lists?.length;
   listLink.hidden=!migrated;
   if(migrated)listLink.href='https://docs.google.com/spreadsheets/d/'+encodeURIComponent(data.sheetId)+'/edit#gid='+data.listSheet;
   $('restart-auto').hidden=!(g?.stop||g?.isolated?.length)||!!g?.phase;
@@ -34,13 +39,18 @@ function showEconomy(data){
   if(data.sheetError){$('pending').textContent='—';$('sent').textContent='—';$('empty').hidden=true;}
   if(g?.stop){
     $('mode').textContent='Blocco automatico';
-    $('pause').disabled=true;
+    $('pause').disabled=data.settings.paused;
     $('clock').textContent='Controlli sospesi';
-  } else if(g?.next>Date.now()) $('clock').textContent=g.phase?'Lavoro prenotato':'Attesa programmata';
+  } else if(g?.next>Date.now() && !lateClock(data)) $('clock').textContent=g.phase?'Lavoro prenotato':'Attesa programmata';
 }
 $('restart-auto').onclick=()=>{if((state?.economy?.stop||state?.economy?.isolated?.length) && confirm('Riattivare i controlli? Se la programmazione è attiva, i messaggi in scadenza potranno essere elaborati.'))action({action:'reset-auto'},$('restart-auto'));};
 const statusOf=v=>String(v[3]??'').trim().toUpperCase();
-function render(data){state=data;$('compose').disabled=false;const cfg=data.settings;$('sheet').href=`https://docs.google.com/spreadsheets/d/${encodeURIComponent(data.sheetId)}/edit`;$('pending').textContent=data.rows.filter(v=>v[0]&&['','DA INVIARE','IN INVIO'].includes(statusOf(v))).length;$('sent').textContent=data.rows.filter(v=>statusOf(v)==='INVIATO').length;$('mode').textContent=cfg.paused?'In pausa':cfg.dryRun?'Simulazione attiva':'Invii automatici';const last=data.clock?.at;$('clock').textContent=last?`Ultimo controllo: ${new Intl.DateTimeFormat('it-IT',{timeStyle:'short',timeZone:'Europe/Rome'}).format(last)}`:'Timer non ancora verificato';const interval=data.alarm?.configured?(data.alarm.safetyMinutes||30):1;if(last&&!cfg.paused&&!data.economy?.stop&&!(data.economy?.next>Date.now())&&Date.now()-last>(2*interval+(interval===1?1:5))*60000)$('clock').textContent='Ultimo controllo in ritardo. Verifica il timer.';$('delivery').value=cfg.dryRun?'simulation':'live';$('pause').disabled=false;$('pause').textContent=cfg.paused?'Riprendi programmazione':'Metti in pausa';$('health').textContent=data.health?.message||'Nessuna verifica recente';if($('rows')){$('rows').textContent='';const rows=data.rows.filter(v=>v[0]||v[1]||v[2]).slice(-40).reverse();$('empty').hidden=rows.length>0;for(const v of rows){const tr=document.createElement('tr');let message=v[2]??'';if(v[7])try{message=`Sondaggio: ${JSON.parse(v[7]).name}`;}catch{}for(const text of [formatDate(v[0]),v[1],message]){const td=document.createElement('td'),span=document.createElement('span');span.textContent=text??'';span.className='preview';span.title=text??'';td.append(span);tr.append(td);}const td=document.createElement('td'),badge=document.createElement('span');const status=statusOf(v)||'IN PROGRAMMA';badge.className='badge '+(status==='INVIATO'?'ok':/ERRORE|BLOCCATO|DA VERIFICARE/.test(status)?'error':/SCADUTO|PARZIALE|SIMULATO/.test(status)?'warn':'');badge.textContent=status;badge.title=v[4]||'';td.append(badge);tr.append(td);$('rows').append(tr);} } renderConnection(data);
+function lateClock(data){
+  const interval=data.alarm?.configured?(data.alarm.safetyMinutes||30):1;
+  return !data.settings.paused && !data.economy?.stop &&
+    (!data.clock?.at || Date.now()-data.clock.at>(2*interval+(interval===1?1:5))*60000);
+}
+function render(data){state=data;$('compose').disabled=false;const cfg=data.settings;$('sheet').href=`https://docs.google.com/spreadsheets/d/${encodeURIComponent(data.sheetId)}/edit`;$('pending').textContent=data.rows.filter(v=>v[0]&&['','DA INVIARE','IN INVIO'].includes(statusOf(v))).length;$('sent').textContent=data.rows.filter(v=>statusOf(v)==='INVIATO').length;$('mode').textContent=cfg.paused?'In pausa':cfg.dryRun?'Simulazione attiva':'Invii automatici';const last=data.clock?.at;$('clock').textContent=last?`Ultimo controllo: ${new Intl.DateTimeFormat('it-IT',{timeStyle:'short',timeZone:'Europe/Rome'}).format(last)}`:'Timer non ancora verificato';if(lateClock(data))$('clock').textContent='Ultimo controllo in ritardo. Verifica il timer.';$('delivery').value=cfg.dryRun?'simulation':'live';$('pause').disabled=false;$('pause').textContent=cfg.paused?'Riprendi programmazione':'Metti in pausa';$('health').textContent=data.health?.at && Date.now()-data.health.at>=86400000?'Verifica WhatsApp da aggiornare. Ultimo esito registrato · '+(data.health.message||'sconosciuto'):data.health?.message||'Nessuna verifica recente';if($('rows')){$('rows').textContent='';const rows=data.rows.filter(v=>v[0]||v[1]||v[2]).slice(-40).reverse();$('empty').hidden=rows.length>0;for(const v of rows){const tr=document.createElement('tr');let message=v[2]??'';if(v[7])try{message=`Sondaggio: ${JSON.parse(v[7]).name}`;}catch{}for(const text of [formatDate(v[0]),v[1],message]){const td=document.createElement('td'),span=document.createElement('span');span.textContent=text??'';span.className='preview';span.title=text??'';td.append(span);tr.append(td);}const td=document.createElement('td'),badge=document.createElement('span');const status=statusOf(v)||'IN PROGRAMMA';badge.className='badge '+(status==='INVIATO'?'ok':/ERRORE|BLOCCATO|DA VERIFICARE/.test(status)?'error':/SCADUTO|PARZIALE|SIMULATO/.test(status)?'warn':'');badge.textContent=status;badge.title=v[4]||'';td.append(badge);tr.append(td);$('rows').append(tr);} } renderConnection(data);
 }
 let qrTimer;
 function renderConnection(data){
@@ -76,13 +86,53 @@ function renderConnection(data){
     },Math.min(25000,p.expiresAt-Date.now()));
   }
 }
-async function refresh(){try{const data=await api();render(data);showEconomy(data);}catch(e){alertMessage(e.message);}}
+async function refresh(){
+  if(changing)return;
+  const token=++generation;
+  try{
+    const data=await api();
+    if(token!==generation)return;
+    $('delivery').disabled=false;
+    render(data);showEconomy(data);
+    readError='';displayAlerts();
+  }catch(e){
+    if(token!==generation)return;
+    readError=e.message;displayAlerts();
+    $('mode').textContent='Stato da verificare';
+    $('pause').disabled=$('delivery').disabled=true;
+  }
+}
+async function configure(change){
+  if(changing || !state)return;
+  changing=true;
+  ++generation;
+  $('pause').disabled=$('delivery').disabled=true;
+  $('mode').textContent='Verifica in corso…';
+  let writing=false;
+  try{
+    const live=change.dryRun===false || (change.paused===false && !state.settings.dryRun);
+    let queue;
+    if(live){
+      const current=await api();
+      if(current.settingsVersion!==state.settingsVersion || !current.queue)
+        throw Error('Coda non disponibile o impostazioni cambiate. Verifica il pannello.');
+      queue=current.queue.version;
+      const prompt=change.paused===false?'Riprendere gli invii reali? I messaggi ancora validi possono partire subito.':
+        'Passare alla modalità reale? La programmazione resterà in pausa. Le righe di prova senza ID resteranno simulate.';
+      if(!confirm(prompt+' Righe in attesa o in corso: '+current.queue.count+'. Orario raggiunto o da verificare: '+current.queue.due+'. Righe manuali senza ID: '+current.queue.manual+'.'))return;
+    }
+    writing=true;
+    const result=await api({action:'settings',version:state.settingsVersion,queue,...change});
+    alertMessage(result.alarmOk===false?'Impostazioni salvate. Sveglia non confermata.':'');
+  }catch(e){alertMessage((writing?'Modifica non confermata. ':'')+e.message);}
+  finally{changing=false;await refresh();}
+}
 async function action(data,button){button.disabled=true;try{const result=await api(data);alertMessage(result.alarmOk===false?'Modifica salvata, sveglia non confermata.':'');await refresh();return true;}catch(e){alertMessage(e.message);}finally{button.disabled=false;}}
 $('refresh').onclick=refresh;
 $('compose').onclick=()=>{const date=new Date(Date.now()+5*60000);const p=Object.fromEntries(new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Rome',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(date).map(x=>[x.type,x.value]));$('date').value=`${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;$('compose-mode').textContent=state?.settings.dryRun?'Modalità simulazione: questa riga non invierà messaggi.':'Il messaggio sarà inviato dal tuo WhatsApp all’orario indicato.';$('composer').showModal();};
 $('close').onclick=()=>$('composer').close();
-$('pause').onclick=()=>state&&action({action:'settings',paused:!state.settings.paused,dryRun:state.settings.dryRun},$('pause'));
-$('delivery').onchange=()=>state&&action({action:'settings',paused:state.settings.paused,dryRun:$('delivery').value!=='live'},$('delivery'));
+$('pause').onclick=()=>state&&configure({paused:!state.settings.paused});
+$('delivery').onchange=()=>state&&configure({dryRun:$('delivery').value!=='live'});
 for(const name of ['pair','restore'])$(name).onclick=async()=>{
   if(name==='pair' && !confirm('Generare un nuovo QR? Dopo la scansione il nuovo dispositivo sostituirà il collegamento salvato.'))return;
   const buttons=[$('pair'),$('restore')];
@@ -170,7 +220,7 @@ importDialog.querySelector('form').onsubmit = async event => {
   finally { submit.disabled = false; }
 };
 const migrateButton=document.createElement('button');
-migrateButton.textContent='Migra Cineforum in Liste';
+migrateButton.textContent='Trasferisci le liste nel foglio';
 migrateButton.hidden=true;
 const listLink=document.createElement('a');
 listLink.textContent='Gestisci liste in Google Sheets';
@@ -179,12 +229,12 @@ listLink.target='_blank';
 listLink.rel='noopener';
 listButton.after(migrateButton,listLink);
 migrateButton.onclick=async()=>{
-  if(!confirm('Copiare Cineforum nel foglio Liste? Chi ha accesso al file potrà vedere i numeri. Le programmazioni esistenti resteranno invariate.'))return;
+  if(!confirm('Copiare tutte le liste nel foglio Liste? Chi ha accesso al file potrà vedere i numeri. Le programmazioni esistenti resteranno invariate.'))return;
   migrateButton.disabled=true;
   try{
     const result=await api({action:'migrate-list'});
     await refresh();
-    alertMessage('Cineforum trasferita e verificata: '+result.count+' contatti.');
+    alertMessage('Liste trasferite e verificate: '+result.count+' contatti.');
   }catch(e){alertMessage(e.message)}
   finally{migrateButton.disabled=false}
 };

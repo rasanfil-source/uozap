@@ -17,5 +17,6 @@ test('due salvataggi concorrenti conservano entrambe le liste', async () => {
   };
   await Promise.all([saveList(store,'Prima',['1']),saveList(store,'Seconda',['2'])]);
   assert.equal(conflicts,1);
+  assert.equal(await saveList(store,'prima',['3']),false);
   assert.deepEqual(record.data,{Prima:['1'],Seconda:['2']});
 });

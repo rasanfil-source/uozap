@@ -1,4 +1,5 @@
 import { parseSheetDate, splitRecipients } from '../../wa-scheduler/src/util.js';
+import { isLiveId } from '../../wa-scheduler/src/message-id.js';
 import { parsePollCell } from '../../wa-scheduler/src/poll.js';
 
 // Match the worker's ID normalization and duplicate check across the full sheet.
@@ -19,7 +20,7 @@ export function pendingRows(values,now,dryRun) {
 export function needsWork(values,now=Date.now(),dryRun) {
   return values.some(v=> {
     const id=String(v[5]??'').trim();
-    if(id==='ritmo-collaudo-reale-01') return false;
+    if((dryRun && isLiveId(id)) || id==='ritmo-collaudo-reale-01') return false;
     const to=String(v[1]??'').trim(), text=String(v[2]??'').trim();
     if(!v[0] && !to && !text) return false;
     const status=String(v[3]||'').trim().toUpperCase();
@@ -29,13 +30,14 @@ export function needsWork(values,now=Date.now(),dryRun) {
     }
     if(status==='IN INVIO' || (status==='DA VERIFICARE' && /^(RICEVUTO|NON RICEVUTO) [a-f0-9]{8}$/.test(String(v[6]||'')))) return true;
     if(status && status!=='DA INVIARE') return false;
-    if(!id) return true;
     const date=parseSheetDate(v[0],'Europe/Rome');
+    // A future manual live row only needs an alarm. Assign its ID when it becomes due.
+    if(!id) return dryRun!==false || (date!==null && date<=now && !!to && !!text);
     const warned=String(v[4]??'').startsWith('⚠ ');
     let poll;
     try { poll=parsePollCell(v[7]); } catch { return !warned; }
     if(!v[0] || date===null || !splitRecipients(to).length || (!text && !id.startsWith('file-'))
-      || (id.startsWith('poll-') && !poll)) return !warned;
+      || (poll && (id.startsWith('file-') || poll.name!==text)) || (id.startsWith('poll-') && !poll)) return !warned;
     return date<=now;
   });
 }

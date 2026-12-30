@@ -83,6 +83,7 @@ test('archivio lungo: un riepilogo, proprietà in blocchi e nessun duplicato',()
   const events=incidents(Array.from({length:501},(_,i)=>[...row.slice(0,5),String(i)]),{});
   script.avvisa_(events);script.avvisa_(events);
   assert.equal(mail.length,1);
+  assert.match(mail[0][2],/Riga 502 /);
   assert.ok([...data.values()].every(s=>s.length<9000));
   script.avvisa_(incidents([],{}));
   assert.equal(data.size,2);

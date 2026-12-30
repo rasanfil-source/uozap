@@ -122,5 +122,58 @@ with sync_playwright() as pw:
     p.click('#write')
     p.wait_for_selector('#composer:visible')
     assert not errors,errors
+    # A slow GET must never paint an older mode over the saved settings.
+    p.goto('https://ritmo.invalid/')
+    p.wait_for_selector('#compose:enabled')
+    p.evaluate("""() => {
+      let current={settings:{paused:false,dryRun:true},settingsVersion:'a',rows:[],lists:[],
+        queue:{version:'v',count:0,due:0,manual:0},economy:{},clock:{at:Date.now()}};
+      window.changes=[];
+      window.fetch=async (url,options)=>{
+        if(options.method==='POST'){
+          const cmd=JSON.parse(options.body);changes.push(cmd);
+          if(cmd.version!==current.settingsVersion)throw Error('version');
+          current={...current,settings:{paused:true,dryRun:cmd.dryRun},settingsVersion:'b'};
+          return Response.json({ok:true});
+        }
+        if(window.failRead){window.failRead=false;return new Response(null,{status:404});}
+        const response=Response.json(current);
+        if(window.hold){window.hold=false;await new Promise(r=>window.release=r);}
+        return response;
+      };
+    }""")
+    p.click('#refresh')
+    expect(p.locator('#mode')).to_have_text('Simulazione attiva')
+    for target in ['live','simulation']:
+        p.evaluate("window.hold=true;window.release=null")
+        p.click('#refresh')
+        p.wait_for_function('!!window.release')
+        p.select_option('#delivery',target)
+        expect(p.locator('#mode')).to_have_text('In pausa')
+        p.evaluate('window.release()')
+        expect(p.locator('#delivery')).to_have_value(target)
+        expect(p.locator('#mode')).to_have_text('In pausa')
+    assert all('paused' not in cmd for cmd in p.evaluate('window.changes'))
+    p.evaluate('window.failRead=true')
+    p.click('#refresh')
+    expect(p.locator('#alert')).to_contain_text('Percorso')
+    p.click('#refresh')
+    expect(p.locator('#alert')).to_be_hidden()
+    demo=root.parents[1]/'wa-scheduler/ritmo-demo.html'
+    p.route('https://ritmo.invalid/demo',lambda route:route.fulfill(path=demo))
+    p.goto('https://ritmo.invalid/demo')
+    p.wait_for_selector('#new-message')
+    result=p.evaluate("""async()=>{
+      const rows=await (await fetch('/api/state')).json();
+      const decide=(id,code,decision)=>fetch('/api/messages/'+id+'/decision',{method:'POST',
+        body:JSON.stringify({code,decision})}).then(r=>r.status);
+      const sample=rows.rows[0];
+      return [sample.date===new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Rome',dateStyle:'short',
+        timeStyle:'short'}).format(sample.when).replace(',',''),
+        await decide('demo-1',null,'RICEVUTO'),await decide('demo-2','abcd1234','ALTRO'),
+        await decide('demo-2','abcd1234','RICEVUTO'),await decide('demo-2','abcd1234','RICEVUTO')];
+    }""")
+    assert result==[True,400,400,200,400],result
+    assert not errors,errors
     browser.close()
     print('OK Chromium')

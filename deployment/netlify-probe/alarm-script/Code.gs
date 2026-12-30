@@ -79,10 +79,11 @@ function avvisa_({events,complete}) {
   if(unknown.length){
     const address=Session.getEffectiveUser().getEmail();
     if(!address) throw Error('Avvisi senza destinatario');
-    const lines=unknown.slice(0,30).map(e=>(e.row?'Riga '+e.row+' · ':'')+e.status);
-    if(unknown.length>30)lines.push('Altri avvisi nel pannello: '+(unknown.length-30));
+    const lines=unknown.map(e=>(e.row?'Riga '+e.row+' · ':'')+e.status);
+    const configured=props.getProperty('RITMO_PANEL_URL')||'';
+    const panel=/^https:\/\/[a-z0-9-]+\.netlify\.app\/?$/.test(configured)?configured:'https://ritmo-wa-probe.netlify.app/';
     MailApp.sendEmail(address,'Ritmo · Verifica la programmazione',
-      lines.join('\n')+'\n\nApri https://ritmo-wa-probe.netlify.app/ e controlla Stato ed Esito nel foglio Messaggi. Prima di riprovare verifica le consegne su WhatsApp.');
+      lines.join('\n')+'\n\nApri '+panel+' e controlla Stato ed Esito nel foglio Messaggi. Prima di riprovare verifica le consegne su WhatsApp.');
     keep.push(...unknown.map(e=>e.id));
   }
   const updated=JSON.stringify(keep);

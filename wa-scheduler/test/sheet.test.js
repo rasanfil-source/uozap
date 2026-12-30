@@ -97,3 +97,28 @@ test('il log di scrittura espone solo fase e codice, conserva la protezione cont
   assert.deepEqual(logs,[['SCRITTURA',403]]);
   assert.ok(released);
 });
+
+test('quote distinte su 60 secondi, attesa 429 e nessuna attesa a tentativi esauriti',async()=>{
+  const sheet=fixture(), delays=[];
+  let now=0;
+  sheet.budget.now=()=>now;
+  sheet.budget.wait=async ms=>{delays.push(ms);now+=ms};
+  for(let i=0;i<48;i++){
+    await sheet.budget.take('read');
+    await sheet.budget.take('write');
+  }
+  assert.deepEqual(delays,[]);
+  await sheet.budget.take('read');
+  assert.deepEqual(delays,[60000]);
+  let count=0;
+  sheet.api={spreadsheets:{values:{get:async()=>{throw Object.assign(Error(),{code:++count===1?429:503})}}}};
+  await assert.rejects(sheet.readMessages(),/Google/);
+  assert.deepEqual(delays,[60000,60000,3000,6000]);
+  assert.equal(count,4);
+});
+test('nome originale in dashboard e chiave normalizzata nel worker',async()=>{
+  const s=fixture();
+  s.api={spreadsheets:{values:{get:async()=>({data:{values:[['Mario Rossi','+393331234567']]}})}}};
+  assert.ok((await s.readRubrica({display:true})).has('Mario Rossi'));
+  assert.ok((await s.readRubrica()).has('mario rossi'));
+});

@@ -4,11 +4,14 @@ import { spawnSync } from 'node:child_process';
 const files=[];
 for(const directory of ['src','test','web','scripts'])for(const name of fs.readdirSync(directory))if(/\.m?js$/.test(name))files.push(path.join(directory,name));
 for(const file of files){const result=spawnSync(process.execPath,['--check',file],{stdio:'inherit'});if(result.status!==0)process.exit(1);}
-if(fs.existsSync('ritmo-demo.html')) {
-  const html=fs.readFileSync('ritmo-demo.html','utf8');
-  const script=html.match(/<script type="module">([\s\S]*?)<\/script>/)?.[1];
-  if(!script)throw new Error('Anteprima autonoma incompleta');
-  const result=spawnSync(process.execPath,['--input-type=module','--check'],{input:script,stdio:['pipe','inherit','inherit']});
+if(spawnSync(process.execPath,['scripts/build-preview.mjs','--check'],{stdio:'inherit'}).status!==0)process.exit(1);
+const html=fs.readFileSync('ritmo-demo.html','utf8');
+const scripts=[...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
+if(!scripts.length)throw Error('Anteprima autonoma incompleta');
+for(const [,attrs,script] of scripts){
+  if(/\bsrc\s*=/i.test(attrs) || !script.trim())throw Error('Script mancante o esterno nella demo');
+  const mode=/type\s*=\s*['"]module['"]/i.test(attrs)?'module':'commonjs';
+  const result=spawnSync(process.execPath,['--input-type='+mode,'--check'],{input:script,stdio:['pipe','inherit','inherit']});
   if(result.status!==0)process.exit(1);
 }
 const pkg=JSON.parse(fs.readFileSync('package.json')),lock=JSON.parse(fs.readFileSync('package-lock.json'));

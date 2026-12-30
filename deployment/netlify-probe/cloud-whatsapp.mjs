@@ -5,8 +5,8 @@ import { norm } from '../../wa-scheduler/src/util.js';
 import { restoreBaileysAuth } from './baileys-auth.mjs';
 
 // The caller holds the same lock used by pairing. Open the socket on first use.
-export function cloudWhatsApp(store, cache, publishGroups) {
-  let socket, auth, connection;
+export function cloudWhatsApp(store, publishGroups) {
+  let socket, auth, connection, directory;
   let ready = false, closed = false;
   async function connect() {
     auth = await restoreBaileysAuth({ store, ...runtime });
@@ -15,6 +15,7 @@ export function cloudWhatsApp(store, cache, publishGroups) {
     socket = runtime.makeWASocket({ version, auth: auth.state, logger: pino({ level: 'silent' }),
       markOnlineOnConnect: false, syncFullHistory: false, shouldSyncHistoryMessage: () => false,
       connectTimeoutMs: 15000, defaultQueryTimeoutMs: 15000 });
+    socket.ev.on('groups.update', () => { directory = undefined; });
     await new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('Connessione WhatsApp scaduta')), 20000);
       socket.ev.on('creds.update', changes => auth.saveCreds(changes).catch(() => {
@@ -63,17 +64,15 @@ export function cloudWhatsApp(store, cache, publishGroups) {
     },
     async findGroups(name) {
       await requireConnection();
-      const account = runtime.jidNormalizedUser(auth.state.creds.me.id);
-      const cacheKey = 'groups:' + account;
-      let record = await cache.get(cacheKey);
-      if (!record?.groups || Date.now() - record.fetchedAt >= 86400000) {
+      // Cache only within this connection. The journal may contain yesterday's names.
+      if (!directory || Date.now() - directory.at >= 60000) {
         const groups = Object.values(await socket.groupFetchAllParticipating())
           .map(({ id, subject }) => ({ id, subject }));
-        record = { groups, fetchedAt: Date.now() };
-        await publishGroups(groups);
-        await cache.set(cacheKey, record);
+        directory = { groups, at: Date.now() };
+        try { await publishGroups(groups); }
+        catch { console.warn('Ritmo: scheda Gruppi non aggiornata'); }
       }
-      return record.groups.filter(group => norm(group.subject) === norm(name));
+      return directory.groups.filter(group => norm(group.subject) === norm(name));
     },
     sendText(jid, text, attachment) {
       const message = !attachment ? { text } : attachment.type.startsWith('image/')

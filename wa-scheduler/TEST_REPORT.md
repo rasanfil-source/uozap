@@ -2,7 +2,7 @@
 
 ## Collaudo ripetibile senza pubblicare
 
-Linux, Node 22.16.0 e Chromium. Su questa revisione sono passati 98 test del worker e 61 test cloud, senza salti. La verifica Playwright è separata dai 159 test Node.
+Linux, Node 22.16.0 e Chromium. Su questa revisione sono passati 106 test del worker e 65 test cloud, senza salti. La verifica Playwright è separata dai 171 test Node.
 
 | Prova | Cosa controlla |
 |---|---|
@@ -16,6 +16,7 @@ Dalla radice del repository, con Python 3.11 o successivo e Playwright con Chrom
 ```sh
 cd wa-scheduler
 npm ci
+npm run check
 npm test
 cd ../deployment/netlify-probe
 npm ci
@@ -24,6 +25,10 @@ python test/browser-local.py
 ```
 
 Il test di flusso comprende due righe arretrate e una con tentativi esauriti, tutte già impostate su `SOSPESO` in un foglio fittizio. Verifica che la simulazione non le modifichi, che la prova personale produca una sola chiamata al destinatario fittizio e che la pausa venga ripristinata.
+
+La prova diretta compila solo A–C, sposta l’orario e verifica una sola chiamata fittizia. Copre anche il passaggio fra prova e reale in entrambi i sensi durante la pausa. Un secondo test esegue un lotto di 20 messaggi attraverso il client Google con trasporto e tempo simulati, controllando separatamente le finestre di lettura e scrittura.
+
+Chromium verifica anche l’arrivo di risposte vecchie dopo il salvataggio e il ripristino dopo un errore 404. La demo viene aperta nel browser e provata con decisioni errate, valide e ripetute. `npm run check` controlla la sintassi dei moduli e confronta la demo con la generazione in memoria. Per rigenerarla usa `npm run build-preview`.
 
 Le prove sostituiscono le chiamate ai servizi con risposte controllate. Non dimostrano l’accesso agli account né la ricezione su un telefono. PowerShell non è stato eseguito su Linux. La [prova in produzione](../deployment/netlify-probe/README.md#prova-controllata) usa una coda controllata e va tenuta separata dalle prove automatiche.
 

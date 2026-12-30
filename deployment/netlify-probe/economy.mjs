@@ -1,5 +1,6 @@
 import {parseSheetDate} from '../../wa-scheduler/src/util.js';
 import {randomUUID,createHash} from 'node:crypto';
+import {isLiveId} from '../../wa-scheduler/src/message-id.js';
 import {pendingRows} from './pending-work.mjs';
 const minute=60000, name='automatic-v1';
 export function diagnosis(e,stage){
@@ -57,22 +58,31 @@ export function plan(rows,cfg,s,now=Date.now()){
   function wake(t){if(t && (!next||t<next))next=t}
   rows.forEach((v,i)=>{
     const row=i+2, id=String(v[5]??'').trim();
+    const status=String(v[3]||'').trim().toUpperCase();
+    if(!pending.has(v) && !['','DA INVIARE','IN INVIO','DA VERIFICARE'].includes(status))return;
+    const keyFor=mode=>digest([mode,v[0],v[1],v[2],id,v[6]||'',v[7]||'',
+      status==='DA INVIARE'?'':v[3]||'']);
+    const key=keyFor(cfg.dryRun), other=keyFor(!cfg.dryRun);
+    function history(k){
+      let retry=s.retries?.[k];
+      if(completed.has(k)){
+        const count=(retry?.count||0)+1;
+        retry={count,next:count>delays.length?0:s.at+delays[count-1]*minute};
+      }
+      if(retry)retries[k]={...retry,row};
+      return retry;
+    }
+    const retry=history(key), foreign=history(other);
+    // A row still owned by the other journal cannot be consumed in this mode.
+    if(foreign || (cfg.dryRun && isLiveId(id)))return;
     if(!pending.has(v)){
-      if(id && id!=='ritmo-collaudo-reale-01' && ['', 'DA INVIARE'].includes(String(v[3]||'').trim().toUpperCase())){
+      if(id!=='ritmo-collaudo-reale-01' && ['', 'DA INVIARE'].includes(status)){
         const when=parseSheetDate(v[0],'Europe/Rome');
         if(when>now)wake(when);
       }
       return;
     }
-    const key=digest([cfg.dryRun,v[0],v[1],v[2],id,v[6]||'',v[7]||'',
-      String(v[3]||'').trim().toUpperCase()==='DA INVIARE'?'':v[3]||'']);
-    let retry=s.retries?.[key];
-    if(completed.has(key)){
-      const count=(retry?.count||0)+1;
-      retry={count,next:count>delays.length?0:s.at+delays[count-1]*minute};
-    }
     if(retry){
-      retries[key]={...retry,row};
       if(!retry.next || retry.next>now){wake(retry.next);return}
     }
     batch.push({key,row,identity:digest(id||row)});

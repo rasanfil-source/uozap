@@ -381,7 +381,7 @@ test('programma morto mentre un invio era in volo: al riavvio DA VERIFICARE e no
   assert.match(sheet.rows[0].note, /INCERTO per: Catechisti/);
 });
 
-test('DRY_RUN: stato SIMULATO, registro separato: poi l\'invio reale parte normalmente', async () => {
+test('DRY_RUN rimane simulato anche con registro separato. Per inviare serve una riga nuova', async () => {
   const prova = setup([{ date: '17/11/2026 09:00', to: 'Catechisti', text: 'Prova' }], { dryRun: true });
   await prova.sched.tick();
   assert.equal(prova.sheet.rows[0].status, 'SIMULATO');
@@ -392,8 +392,12 @@ test('DRY_RUN: stato SIMULATO, registro separato: poi l\'invio reale parte norma
   reale.sheet.rows = prova.sheet.rows;
   reale.sheet.rows[0].status = 'DA INVIARE';
   await reale.sched.tick();
+  assert.equal(reale.wa.sent.length, 0);
+  assert.equal(reale.sheet.rows[0].status, 'SIMULATO');
+  reale.sheet.rows.push({...reale.sheet.rows[0], row:3, id:'', status:'', note:''});
+  await reale.sched.tick();
   assert.equal(reale.wa.sent.length, 1);
-  assert.equal(reale.sheet.rows[0].status, 'INVIATO');
+  assert.equal(reale.sheet.rows[1].status, 'INVIATO');
 });
 
 test('lo stesso destinatario scritto in due modi (nome e numero) riceve UN solo messaggio', async () => {
@@ -560,4 +564,85 @@ test('un indirizzo internazionale con prefisso nullo viene rifiutato',()=>{
   assert.equal(normalizePhone('+000000000'),null);
   assert.equal(normalizePhone('00012345678'),null);
   assert.equal(normalizePhone('0612345678'),'390612345678');
+});
+
+const manual = {date:'17/11/2026 10:00', to:'Catechisti', text:'Test', id:'manual'};
+test('riga futura digitata in prova, poi motore reale prima della scadenza', async()=>{
+  const {sched,sheet,clock}=setup([{...manual,id:'',date:'17/11/2026 11:00'}],{dryRun:true});
+  await sched.tick();
+  assert.match(sheet.rows[0].id,/-sim$/);
+  const real=setup(sheet.rows,{now:clock.t+3600000});
+  await real.sched.tick();
+  assert.equal(real.sheet.rows[0].status,'SIMULATO');
+  assert.equal(real.wa.sent.length,0);
+});
+test('annullamento dopo una decisione o durante la prenotazione',async()=>{
+  for(const status of ['ANNULLATO','SOSPESO','CANCELLATO','ELIMINATO']){
+    const {state,sched,sheet,wa}=setup([{...manual,status,action:'NON RICEVUTO 1234abcd'}]);
+    state.set('manual',{finalStatus:'DA VERIFICARE',inflight:'Catechisti',inflightJid:'1203@g.us',decisionCode:'1234abcd'});
+    await sched.tick();
+    assert.equal(sheet.rows[0].status,status);
+    assert.equal(state.get('manual').inflight,'Catechisti');
+    assert.equal(wa.sent.length,0);
+    const active=setup([manual]);
+    active.wa.waitReady=async()=>{active.sheet.rows[0].status=status;return true};
+    await active.sched.tick();
+    assert.equal(active.wa.sent.length,0);
+    assert.equal(active.sheet.rows[0].status,status);
+  }
+});
+test('numero esplicito prioritario, domanda diversa in H non spedita',async()=>{
+  const to='+393331234567';
+  const {sched,sheet,wa}=setup([{...manual,to},{...manual,id:'poll-other',poll:{name:'Altra?',values:['Si','No']}}],
+    {rubrica:{[to]:'+393339876543'}});
+  await sched.tick();
+  assert.deepEqual(wa.sent,[{jid:'393331234567@s.whatsapp.net',text:'Test'}]);
+  assert.match(sheet.rows[1].note,/sondaggio incoerente/);
+});
+test('arresto prima del trasporto, ripresa solo a token e contenuto invariati',async()=>{
+  for(const stage of ['read','release','changed','token']){
+    const {sched,sheet,wa}=setup([manual]);
+    const get=sheet.get.bind(sheet), update=sheet.update.bind(sheet);
+    sheet.get=async id=>{
+      if(stage==='read' && sheet.rows[0].status==='IN INVIO')throw Error('offline');
+      return get(id);
+    };
+    sheet.update=async(...args)=>{
+      const result=await update(...args);
+      if(stage!=='read')throw Error('rilascio');
+      return result;
+    };
+    await sched.tick();
+    assert.equal(sheet.rows[0].status,'IN INVIO');
+    assert.equal(wa.sent.length,0);
+    sheet.get=get;sheet.update=update;
+    if(stage==='changed')sheet.rows[0].text='Modificato';
+    if(stage==='token')sheet.rows[0].note='Altra prenotazione';
+    await sched.tick();await sched.tick();
+    const safe=['read','release'].includes(stage);
+    assert.equal(wa.sent.length,safe?1:0);
+    assert.equal(sheet.rows[0].status,safe?'INVIATO':'BLOCCATO');
+  }
+});
+test('timeout ricerca prima della richiesta recuperabile, timeout di invio incerto',async()=>{
+  for(const lookup of [true,false]){
+    const {sched,sheet,wa,cfg}=setup([{...manual,to:'+393331234567'}]);
+    cfg.eligible=()=>true;
+    let attempts=0;
+    const fn=lookup?'lookupNumber':'sendText',original=wa[fn].bind(wa);
+    wa[fn]=async(...args)=>{if(!attempts++)throw Error('Timed Out');return original(...args)};
+    await sched.tick();
+    assert.equal(sheet.rows[0].status,lookup?'DA INVIARE':'DA VERIFICARE');
+    await sched.tick();
+    assert.equal(attempts,lookup?2:1);
+    assert.equal(wa.sent.length,lookup?1:0);
+  }
+});
+test('due ID uguali rimangono esclusi senza annotazioni ripetute',async()=>{
+  const {sched,sheet,wa}=setup([manual,manual]);
+  let writes=0;
+  sheet.annotate=async(row,note)=>{writes++;sheet.rows[row-2].note=note};
+  await sched.tick();await sched.tick();
+  assert.equal(writes,2);
+  assert.equal(wa.sent.length,0);
 });

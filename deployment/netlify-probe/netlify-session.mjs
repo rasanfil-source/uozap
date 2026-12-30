@@ -17,8 +17,8 @@ export async function withNetlifySession({ blobs, key, sessionId, bufferJSON, le
   if (!claim.modified) throw Object.assign(new Error('Session already in use'),{code:'SESSION_BUSY'});
   const assertOwner=async()=>{if(await blobs.get(lockId,{consistency:'strong'})!==lock) throw Object.assign(new Error('Session ownership lost'),{fatal:true});};
 
-  // No automatic expiry: a slow invocation must never overlap its successor.
-  // A terminated invocation may leave a lock for an operator to investigate.
+  // Legacy locks without an expiry require manual review. Leased invocations
+  // check ownership before each persisted session update.
   const stateId = 'sessions/' + sessionId;
   try {
     const store = createSessionStore({

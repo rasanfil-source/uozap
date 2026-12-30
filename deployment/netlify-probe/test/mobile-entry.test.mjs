@@ -31,7 +31,7 @@ test('la build conserva la PWA Scrivi/Messaggi e rileva le risorse mancanti',()=
   }finally{rmSync(dir,{recursive:true,force:true})}
 });
 
-import {serviceStatus} from '../public/app/model.js';
+import {serviceStatus,messages,duplicate,listDuplicate} from '../public/app/model.js';
 import {safetyMinutes} from '../timing.mjs';
 import * as mobile from '../public/app/scheduler-utils.js';
 import * as worker from '../../../wa-scheduler/src/util.js';
@@ -54,4 +54,26 @@ test('la PWA e il motore validano gli stessi numeri e gli stessi orari',()=>{
     assert.equal(worker.normalizePhone(raw),mobile.normalizePhone(raw));
   for(const raw of ['28/03/2027 02:30','31/10/2027 02:30','2027-01-15 17:45',46450.1,1e15])
     assert.equal(worker.parseSheetDate(raw,'Europe/Rome'),mobile.parseSheetDate(raw,'Europe/Rome'));
+});
+
+test('timer vecchio con sveglia futura e ultimo esito storico separato',()=>{
+  const now=Date.now(), old=now-86400000;
+  const data={settings:{paused:false,dryRun:false},clock:{at:old},economy:{next:now+3600000},
+    health:{at:old,status:'error',message:'Guasto passato'}};
+  assert.match(serviceStatus(data,[],now).notice,/Timer non aggiornato/);
+  data.clock.at=now;
+  assert.equal(serviceStatus(data,[],now).kind,'warn');
+  assert.match(serviceStatus(data,[],now).notice,/Verifica WhatsApp/);
+});
+test('annullati riprogrammabili, esiti incerti e inviati ancora protetti',async()=>{
+  const data={date:'2027-01-03 12:00',text:'test',to:'+393331234567'};
+  const {revision}=await import('../sheet-lists.mjs');
+  data.revision=revision([data.to]);
+  for(const status of ['ANNULLATO','ELIMINATO','CANCELLATO','DA VERIFICARE','INVIATO','SOSPESO']){
+    const rows=[[data.date,data.to,data.text,status]];
+    const protectedRow=['DA VERIFICARE','INVIATO','SOSPESO'].includes(status);
+    assert.equal(duplicate(rows,data),protectedRow);
+    assert.equal(await listDuplicate(rows,data),protectedRow);
+    if(status==='SOSPESO')assert.equal(messages(rows).history[0].issue,false);
+  }
 });

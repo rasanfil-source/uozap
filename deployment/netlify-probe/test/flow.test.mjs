@@ -140,6 +140,7 @@ test('PWA → pannello → sveglia GAS → coda → Fogli → WhatsApp simulato 
     if(url==='https://oauth2.googleapis.com/token')return Response.json({access_token:'test',expires_in:3600});
     if(String(url).startsWith('https://sheets.googleapis.com/v4/spreadsheets/mock/values/'))
       return Response.json({values:rows});
+    if(url===env.RITMO_ALARM_URL && fail.slow)return new Promise(resolve=>{fail.release=()=>resolve(new Response('ok'))});
     if(url===env.RITMO_ALARM_URL && fail.alarm)return new Response('denied');
     if(url===env.RITMO_ALARM_URL)return new Response(await alarm.doPost({postData:{contents:opt.body}}));
     assert.equal(new URL(url).origin,site.url);
@@ -147,9 +148,20 @@ test('PWA → pannello → sveglia GAS → coda → Fogli → WhatsApp simulato 
     if(name==='dispatch-background'){jobs.push(req);return new Response(null,{status:202})}
     return routes[name](req,{site});
   });
+  const readPanel=async()=> (await panel(new Request(origin))).json();
+  const configure=(state,change)=>panel(new Request(origin,{method:'POST',headers:{origin},
+    body:JSON.stringify({action:'settings',version:state.settingsVersion,queue:state.queue?.version,...change})}));
   const settings=async(paused,dryRun=false)=>{
-    const res=await panel(new Request(origin,{method:'POST',headers:{origin},body:JSON.stringify({action:'settings',paused,dryRun})}));
-    assert.deepEqual(await res.json(),{ok:true,alarmOk:true});
+    let state=await readPanel();
+    if(state.settings.dryRun!==dryRun){
+      assert.deepEqual(await (await configure(state,{dryRun})).json(),{ok:true,alarmOk:true});
+      const previous=state;
+      state=await readPanel();
+      assert.equal(state.settings.paused,true);
+      assert.equal((await configure(previous,{paused:false})).status,409);
+    }
+    if(state.settings.paused!==paused)
+      assert.deepEqual(await (await configure(state,{paused})).json(),{ok:true,alarmOk:true});
   };
   const send=(time,text)=>request({action:'add',date:'2026-12-30 '+time,to:'Me stesso',text});
   const run=async()=>{
@@ -170,6 +182,13 @@ test('PWA → pannello → sveglia GAS → coda → Fogli → WhatsApp simulato 
     await store('ritmo-control').setJSON('settings',partial);
     assert.deepEqual((await request()).settings,{paused:true,dryRun:true});
   }
+  const old=await readPanel();
+  assert.equal((await configure(old,{paused:false,dryRun:false})).status,409);
+  assert.equal((await configure(old,{dryRun:false})).status,200);
+  const frozen=await readPanel();
+  rows.push(['2026-12-30 07:46','Me stesso','nuovo']);
+  assert.equal((await configure(frozen,{paused:false})).status,409);
+  rows.pop();
   await settings(false);
   await assert.rejects(request({action:'add',list:'rimossa',revision:'x'}),/revision/);
   assert.deepEqual(await send('07:46','prova'),{alarmOk:true});
@@ -295,4 +314,87 @@ test('PWA → pannello → sveglia GAS → coda → Fogli → WhatsApp simulato 
   assert.deepEqual(rows.slice(0,before.length),before);
   assert.deepEqual((await request()).settings,{paused:true,dryRun:false});
   assert.equal(alarm.next(),0);
+
+  const edit=()=>alarm.modificaRitmo({range:{getSheet:()=>({getName:()=>'Messaggi'})}});
+  // Only A-C are typed. A paused test has never been observed by the worker.
+  await settings(true,true);
+  rows.push(['2026-12-30 13:20','Me stesso','prova da foglio']);
+  await edit();
+  assert.equal(alarm.next(),0);
+  await settings(true,false);
+  assert.match(rows.at(-1)[5],/-sim$/);
+  await settings(false);
+  await wake();
+  assert.equal(rows.at(-1)[3],'SIMULATO');
+  assert.equal(sent.length,5);
+
+  rows.push(['2026-12-30 13:25','Me stesso','diretto dal foglio']);
+  await edit();
+  assert.equal(jobs.length,0);
+  assert.equal(alarm.next(),now+5*60000);
+  rows.at(-1)[0]='2026-12-30 13:27';
+  await edit();
+  assert.equal(alarm.next(),now+7*60000);
+  await wake();
+  assert.equal(rows.at(-1)[3],'INVIATO');
+  assert.ok(rows.at(-1)[5]);
+  assert.deepEqual(sent.slice(5),[['self@test.invalid','diretto dal foglio']]);
+  await settings(true);
+  rows.push(['2026-12-30 13:29','Me stesso','reale in pausa']);
+  await edit();
+  await settings(false,true);
+  assert.ok(rows.at(-1)[5]);
+  assert.doesNotMatch(rows.at(-1)[5],/-sim$/);
+  assert.equal(alarm.next(),0);
+  now+=120000;
+  await edit();
+  assert.equal(jobs.length,0);
+  assert.ok(!rows.at(-1)[3]);
+  await settings(false);
+  await run();
+  assert.deepEqual(sent.slice(6),[['self@test.invalid','reale in pausa']]);
+  await edit();
+  fail.slow=true;
+  const length=rows.length;
+  assert.deepEqual(await send('13:50','sveglia lenta'),{alarmOk:false});
+  assert.equal(rows.length,length+1);
+  assert.ok((await lastPost.clone().json()).text);
+  assert.equal((await panel(lastPost)).status,409);
+  assert.equal(rows.length,length+1);
+  fail.release();
+  assert.equal(jobs.length,0);
+  assert.equal(alarm.next(),0);
+});
+
+
+test('lotto di 20 messaggi, limiti distinti anche senza pause del trasporto',async t=>{
+  const {GoogleSheet}=await import('../../../wa-scheduler/src/sheet.js');
+  const {Scheduler}=await import('../../../wa-scheduler/src/scheduler.js');
+  const rows=Array.from({length:20},(_,i)=>['30/12/2026 10:00','Me stesso','test '+i,'','','id'+i,'']);
+  const refs=spreadsheet(t,rows,{},[]);
+  const log={info(){},warn(){},error(){}};
+  const cfg={sheetId:'mock',tabs:{messages:'Messaggi',contacts:'Rubrica'},timezone:'Europe/Rome',
+    maxLateMs:10800000,dryRun:false,delayMinMs:0,delayMaxMs:0};
+  const sheet=new GoogleSheet(cfg,log,{credentialsJson:'{"client_email":"test@example.invalid","private_key":"fake"}',sheetsOnly:true});
+  const journal=new Map(), calls={read:[],write:[]}, sent=[];
+  const state={get:id=>journal.get(id),set:(id,patch)=>journal.set(id,{...journal.get(id),...patch})};
+  const wa={isReady:()=>true,waitReady:async()=>true,selfJid:async()=>'self@test.invalid',sendText:async(_,text)=>sent.push(text)};
+  let time=Date.UTC(2026,11,30,9,1);
+  sheet.budget.now=()=>time;
+  sheet.budget.wait=async ms=>{time+=ms};
+  const client=await sheet.authClient.getClient();
+  const request=client.request.bind(client);
+  client.request=async opts=>{
+    const write=/:(batchUpdate|batchUpdateByDataFilter)$/.test(String(opts.url));
+    calls[write?'write':'read'].push(time);
+    return request(opts);
+  };
+  await new Scheduler({sheet,log,cfg,wa,state,now:()=>time,sleep:async()=>{}}).tick();
+  assert.equal(refs.size,0);
+  assert.equal(new Set(sent).size,20);
+  assert.ok(rows.every(row=>row[3]==='INVIATO'));
+  assert.ok(calls.read.length<=123 && calls.read.length>48);
+  assert.equal(calls.write.length,120);
+  for(const times of Object.values(calls))
+    for(let i=48;i<times.length;i++)assert.ok(times[i]-times[i-48]>=60000);
 });

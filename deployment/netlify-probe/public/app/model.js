@@ -83,12 +83,17 @@ export function messages(rows) {
   const data = rows.filter(r=>r.slice(0,3).some(c=>String(c??'').trim())).map(row=>{
     const [raw,to='',text='',state='',note=''] = row;
     const file=String(row[5]||'').startsWith('file-');
-    const poll=String(row[5]||'').startsWith('poll-');
+    const poll=String(row[5]||'').startsWith('poll-') || !!row[7];
+    let inconsistent=false;
+    if(poll){
+      try{inconsistent=file || JSON.parse(row[7]).name.trim()!==String(text).trim();}
+      catch{inconsistent=true;}
+    }
     const when = readTime(raw);
     const status = String(state).trim().toUpperCase();
     const waiting = !status || status==='DA INVIARE' || status==='IN INVIO';
-    const invalid = waiting && (!when || !splitRecipients(to).length || (!file && !String(text).trim()) || (poll && !row[7]) || String(note).startsWith('⚠'));
-    const issue = invalid || (!waiting && !['INVIATO','SIMULATO','ANNULLATO','CANCELLATO','ELIMINATO'].includes(status));
+    const invalid = waiting && (!when || !splitRecipients(to).length || (!file && !String(text).trim()) || inconsistent || String(note).startsWith('⚠'));
+    const issue = invalid || (!waiting && !['INVIATO','SIMULATO','SOSPESO','ANNULLATO','CANCELLATO','ELIMINATO'].includes(status));
     return { id:String(row[5]??''), ...when, to:String(to), text:String(text), file,poll, note:String(note), waiting, issue,
       status:invalid?'DA CONTROLLARE':status || 'IN PROGRAMMA' };
   });
@@ -98,17 +103,18 @@ export function messages(rows) {
   return {upcoming,history,recent};
 }
 
+const cancelled=row=>['ANNULLATO','CANCELLATO','ELIMINATO'].includes(String(row[3]??'').trim().toUpperCase());
 export function duplicate(rows, data) {
   const labels = to=>JSON.stringify(recipients(to).map(v=>looksLikePhone(v)?normalizePhone(v)||norm(v):norm(v)).sort());
   const to = labels(data.to);
   const when = parseSheetDate(data.date,zone);
-  return rows.some(r=>r[2]===data.text && labels(r[1])===to && readTime(r[0])?.at===when);
+  return rows.some(r=>!cancelled(r) && r[2]===data.text && labels(r[1])===to && readTime(r[0])?.at===when);
 }
 
 export async function listDuplicate(rows,data) {
   const when=parseSheetDate(data.date,zone);
   for(const row of rows){
-    if(row[2]!==data.text || readTime(row[0])?.at!==when)continue;
+    if(cancelled(row) || row[2]!==data.text || readTime(row[0])?.at!==when)continue;
     const numbers=recipients(row[1]).sort();
     const bytes=new TextEncoder().encode(JSON.stringify(numbers));
     const hash=await crypto.subtle.digest('SHA-256',bytes);
@@ -127,10 +133,12 @@ export function serviceStatus(data, upcoming, now=Date.now()){
   const interval=data.alarm?.configured ? (data.alarm.safetyMinutes || 30) : 1;
   const staleAfter=(2*interval+(interval===1?1:5))*60000;
   const notices=[];
-  const stale=!paused && !waiting && !gate.stop && (!last || now-last>staleAfter)
-    && !(gate.reason && gate.next && now-gate.next<90000);
+  const stale=!paused && !gate.stop && (!last || now-last>staleAfter)
+    && !(gate.reason && gate.next && now>=gate.next && now-gate.next<90000);
   const deferred=!paused && !gate.stop && retry;
-  const problem=['error','sheet-error'].includes(data.health?.status);
+  const oldHealth=data.health?.at && now-data.health.at>=dayMs;
+  const problem=['error','sheet-error'].includes(data.health?.status) && !oldHealth;
+  if(oldHealth)notices.push('Verifica WhatsApp da aggiornare. Il timer non conferma il collegamento.');
   const error=problem || Boolean(gate.isolated?.length);
   const review=gate.stop || stale || error || data.sheetError || upcoming.some(r=>r.issue);
   if(gate.stop)notices.push('Programmazione sospesa per protezione. Controlla il pannello prima di riattivarla.');

@@ -14,17 +14,52 @@ async function contacts(){
 }
 import {snapshot,summary,reset} from '../economy.mjs';
 import { verifyMachine, engineRequest } from '../machine-auth.mjs';
-import { controls, settings, store, sessionKey } from '../engine-state.mjs';
+import { controls, settings, readSettings, store, sessionKey } from '../engine-state.mjs';
 import { sheetValues } from '../lite-sheet.mjs';
 import { sessionEnvelope } from '../session-envelope.mjs';
 import { parseSheetDate } from '../../../wa-scheduler/src/util.js';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { attachmentStore, MAX_FORM_BYTES, validateAttachment } from '../attachments.mjs';
 import { normalizePhone, splitRecipients } from '../../../wa-scheduler/src/util.js';
 import { normalizePoll } from '../../../wa-scheduler/src/poll.js';
 import { messageId } from '../../../wa-scheduler/src/message-id.js';
 import { saveList } from '../save-list.mjs';
 const headers={'cache-control':'no-store','x-content-type-options':'nosniff'};
+function queueInfo(rows) {
+  if(!rows)return null;
+  const pending=rows.filter(v=>v.slice(0,3).some(x=>String(x??'').trim()) &&
+    (['','DA INVIARE','IN INVIO'].includes(String(v[3]||'').trim().toUpperCase()) ||
+      (String(v[3]||'').trim().toUpperCase()==='DA VERIFICARE' && v[6])));
+  const due=pending.filter(v=>parseSheetDate(v[0],'Europe/Rome')<=Date.now()).length;
+  const manual=pending.filter(v=>!String(v[5]??'').trim()).length;
+  return {count:pending.length,due,manual,version:createHash('sha256').update(JSON.stringify([pending,due])).digest('hex')};
+}
+function conflict() {
+  return Object.assign(new ListError('Impostazioni o coda cambiate. Aggiorna e verifica prima di riprovare.'),{code:'SETTINGS_CHANGED'});
+}
+async function markManualRows(simulation) {
+  // Preserve the original mode even when an edit happened during a pause.
+  const unmarked=rows=>rows.filter(r=>!r.id && ['', 'DA INVIARE'].includes(r.status.trim().toUpperCase())
+    && (r.date || r.to.trim() || r.text.trim()));
+  const {GoogleSheet}=await import('../../../wa-scheduler/src/sheet.js');
+  const sheet=new GoogleSheet({sheetId:process.env.SHEET_ID,tabs:{messages:'Messaggi'}},{},
+    {credentialsJson:process.env.GOOGLE_SERVICE_ACCOUNT_JSON,sheetsOnly:true});
+  const rows=unmarked((await sheet.readMessages()).rows);
+  if(!rows.length)return;
+  await sheet.setIds(rows.map(r=>({...r,id:messageId(randomUUID(),{simulation})})));
+  if(unmarked((await sheet.readMessages()).rows).length)throw conflict();
+}
+async function changeSettings(data) {
+  const db=controls(), {settings:cfg,version,condition}=await readSettings(db);
+  const mode=typeof data.dryRun==='boolean', pause=typeof data.paused==='boolean';
+  if(mode===pause || data.version!==version)throw conflict();
+  if(pause && !data.paused && (!cfg.paused || (!cfg.dryRun &&
+      (!data.queue || queueInfo(await sheetValues(process.env))?.version!==data.queue))))throw conflict();
+  if(mode && cfg.dryRun!==data.dryRun)await markManualRows(cfg.dryRun);
+  // A mode change is never permission to start delivery.
+  const next=mode?{paused:true,dryRun:data.dryRun}:{...cfg,paused:data.paused};
+  if(!(await db.setJSON('settings',{...next,revision:randomUUID()},condition)).modified)throw conflict();
+}
 async function pairingNotice(){
       const sealed=await store('ritmo-pairing-notices').get('current');
       let pairing=sealed?JSON.parse(sessionEnvelope(await sessionKey(),'pairing-notice').open(sealed).toString()):{status:'waiting'};
@@ -34,16 +69,18 @@ async function pairingNotice(){
       return pairing;
 }
 export default async function(request,context) {
+  const started=Date.now();
+  let savedId;
   const raw=request.method==='POST'?await request.text():'';
   if(raw.length>MAX_FORM_BYTES || !verifyMachine(request,raw,process.env.RITMO_MACHINE_KEY)) return new Response(null,{status:404,headers});
   try {
     if(request.method==='GET') {
-      const [cfg,clock,health,rows,gate]=await Promise.all([settings(),controls().get('clock',{type:'json'}),controls().get('health',{type:'json'}),sheetValues(process.env).catch(()=>null),snapshot(controls())]);
+      const [config,clock,health,rows,gate]=await Promise.all([readSettings(controls()),controls().get('clock',{type:'json'}),controls().get('health',{type:'json'}),sheetValues(process.env).catch(()=>null),snapshot(controls())]);
       const pairing=await pairingNotice();
       const lastWake=await controls().get('alarm-last-wake',{type:'json'});
       const alarm={safetyMinutes,lastWake:lastWake?.at,configured:Boolean(process.env.RITMO_ALARM_URL && process.env.RITMO_ALARM_KEY)};
       const lists = await controls().get('lists', {type:'json'}) || {};
-      return Response.json({settings:cfg,clock,health,alarm,rows:rows||[],sheetError:!rows,economy:summary(gate.state),pairing,listSheet:lists._sheetId??null,lists:Number.isInteger(lists._sheetId)?[]:Object.keys(lists),sheetId:process.env.SHEET_ID},{headers});
+      return Response.json({settings:config.settings,settingsVersion:config.version,queue:queueInfo(rows),clock,health,alarm,rows:rows||[],sheetError:!rows,economy:summary(gate.state),pairing,listSheet:lists._sheetId??null,lists:Number.isInteger(lists._sheetId)?[]:Object.keys(lists),sheetId:process.env.SHEET_ID},{headers});
     }
     if(request.method!=='POST') return new Response(null,{status:405,headers});
     const data=JSON.parse(raw);
@@ -66,8 +103,7 @@ export default async function(request,context) {
     } else if(data.action==='reset-auto'){
       if(!await reset(controls()))return new Response(null,{status:400,headers});
     } else if(data.action==='settings') {
-      if(typeof data.paused!=='boolean'||typeof data.dryRun!=='boolean') return new Response(null,{status:400,headers});
-      await controls().setJSON('settings',{paused:data.paused,dryRun:data.dryRun});
+      await changeSettings(data);
     } else if (data.action === 'save-list') {
       const name = typeof data.name === 'string' ? data.name.trim() : '';
       const entries = typeof data.recipients === 'string' ? splitRecipients(data.recipients) : [];
@@ -112,11 +148,21 @@ export default async function(request,context) {
       }
       if (file) await attachmentStore(store('ritmo-attachments'), await sessionKey()).save(id, file);
       await sheet.appendMessage({date:data.date,to,text:poll?.name ?? data.text,id,poll});
+      savedId=id;
     } else if(data.action==='pair'||data.action==='restore') {
       const r=await engineRequest(context.site.url.replace(/\/$/,''),process.env.RITMO_MACHINE_KEY,'/.netlify/functions/dispatch-background',{action:data.action});
       if(r.status!==202) throw new Error('Worker non disponibile');
     } else return new Response(null,{status:400,headers});
-    const alarmOk=!['add','settings','reset-auto'].includes(data.action) || await refreshAlarm();
-    return Response.json({ok:true,alarmOk},{headers});
+    let alarmOk=true;
+    if(['add','settings','reset-auto'].includes(data.action)){
+      // Reserve time for the response even after a slow append. Keep the refresh alive where supported.
+      const remaining=Math.max(1,Math.min(1500,16500-(Date.now()-started)));
+      const task=refreshAlarm();
+      context?.waitUntil?.(task);
+      let timer;
+      try{alarmOk=await Promise.race([task,new Promise(resolve=>{timer=setTimeout(()=>resolve(false),remaining)})]);}
+      finally{clearTimeout(timer);}
+    }
+    return Response.json({ok:true,alarmOk,id:savedId},{headers});
   } catch (e) { if(e instanceof ListError)return Response.json({error:e.message,code:e.code},{status:409,headers});return Response.json({error:'Operazione non completata. Controlla lo stato prima di riprovare.'},{status:503,headers}); }
 }

@@ -92,7 +92,9 @@ pwsh.exe -NoLogo -NoProfile -Command "Copy-Item -LiteralPath '.env.example' -Des
 
 Scrivi **solo righe di prova** con orario di pochi minuti successivo. Il worker usa `data/state.dryrun.json` e scrive `SIMULATO`. Non si collega a WhatsApp: accetta nomi/numero fittizi e non verifica che esistano realmente. Questa prova verifica Google, la pianificazione e gli aggiornamenti del foglio, non il protocollo WhatsApp.
 
-Per l’invio reale controlla la coda, passa a `DRY_RUN=false` a worker fermo e crea una nuova programmazione con un nuovo ID. Conserva le righe `SIMULATO`. Gli ID assegnati in simulazione dalla dashboard restano di prova anche nel motore reale.
+Per l’invio reale controlla la coda, passa a `DRY_RUN=false` a worker fermo e crea una nuova programmazione con un nuovo ID. Conserva le righe `SIMULATO`. Gli ID assegnati in simulazione dalla dashboard o dal worker alle righe manuali restano di prova anche nel motore reale. Prima di cambiare configurazione controlla le righe ancora prive di ID. Il worker locale conosce solo la modalità in cui le legge. Per i messaggi con allegati serve il motore cloud. Il worker locale non dispone del suo archivio.
+
+Per systemd usa una sola coppia di servizi. Gli esempi in `wa-scheduler/` usano l’utente `ubuntu` e il file `/home/ubuntu/wa-scheduler/.env`. Gli esempi in `deployment/` usano l’utente `ritmo`, il codice in `/opt/ritmo` e `/etc/ritmo/ritmo.env`. Per la prima installazione usa la chiave JSON del service account Google a cui hai condiviso il foglio. Indicane il percorso privato in `GOOGLE_KEY_FILE`. Non aggiungerla a Git.
 
 ## 5. Abbinamento e prova reale controllata
 

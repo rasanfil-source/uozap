@@ -60,7 +60,148 @@
   <dialog id="detail-dialog" class="drawer" aria-labelledby="detail-title"><div class="drawer-header"><div><span class="eyebrow">OGNI DETTAGLIO, AL SUO POSTO</span><h2 id="detail-title">Il tuo messaggio.</h2></div><button type="button" class="icon-button" data-close="detail-dialog" aria-label="Chiudi dettagli"><span data-icon="close"></span></button></div><div class="drawer-body" id="detail-body"></div><div class="drawer-footer"><button class="button quiet" data-close="detail-dialog">Chiudi</button><button class="button primary" id="duplicate-message"><span data-icon="copy"></span>Crea una copia</button></div></dialog>
   <dialog id="login-dialog" class="login-dialog" aria-labelledby="login-title"><form id="login-form"><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0OCA0OCI+PHJlY3Qgd2lkdGg9IjQ4IiBoZWlnaHQ9IjQ4IiByeD0iMTUiIGZpbGw9IiMxNTNlMzUiLz48cGF0aCBkPSJNMTQgMzBWMThoOWE2IDYgMCAwIDEgMCAxMmgtOVptOC04aDl2MTIiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2JjZTRhNSIgc3Ryb2tlLXdpZHRoPSIzLjUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPjwvc3ZnPgo=" width="48" height="48" alt="Ritmo"><h2 id="login-title">Il tuo spazio privato.</h2><p>Inserisci il codice di accesso mostrato nel terminale della dashboard.</p><label for="access-token">Codice di accesso</label><input type="password" id="access-token" required autocomplete="off"><p id="login-error" class="form-error" role="alert"></p><button type="submit" class="button primary">Entra in Ritmo<span data-icon="arrow-right"></span></button></form></dialog>
   <div id="toast" class="toast" role="status" hidden><span data-icon="check"></span><span id="toast-text"></span></div>
-  <script type="module">const mock={"demo":true,"dryRun":true,"timezone":"Europe/Rome","ready":false,"workerAlive":false,"sheetUrl":null,"contacts":[["Mario","Persona"],["Anna","Persona"],["Luca","Persona"],["Laura","Persona"],["Giulia","Persona"],["Gruppo volontari","Gruppo"],["Equipe organizzativa","Gruppo"]],"rows":[{"id":"demo-1","date":"17/11/2026 18:30","to":"Gruppo volontari","text":"Ciao a tutti! Vi ricordo il nostro incontro di domani alle 18:30. Ci vediamo in sede 🌿","status":"DA INVIARE","note":"","action":"","when":1794936600000,"delivered":[],"uncertain":null,"decisionCode":null},{"id":"demo-2","date":"17/11/2026 19:30","to":"Mario; Anna; Luca","text":"Tutto confermato per sabato? Fatemi sapere quando riuscite.","status":"DA VERIFICARE","note":"Conferma non ricevuta per Anna. Verifica la chat prima di decidere.","action":"","when":1794940200000,"delivered":["Mario"],"uncertain":"Anna","decisionCode":"abcd1234"},{"id":"demo-3","date":"18/11/2026 09:30","to":"Equipe organizzativa","text":"Buongiorno! Ecco il promemoria per la riunione: portate le vostre idee, al caffè pensiamo noi ☕","status":"DA INVIARE","note":"","action":"","when":1794990600000,"delivered":[],"uncertain":null,"decisionCode":null},{"id":"demo-4","date":"18/11/2026 12:30","to":"Laura","text":"Ciao Laura, ti mando il programma aggiornato appena è pronto. A presto!","status":"DA INVIARE","note":"","action":"","when":1795001400000,"delivered":[],"uncertain":null,"decisionCode":null},{"id":"demo-5","date":"19/11/2026 17:30","to":"Gruppo volontari","text":"Grazie per esserci stati. È stato bello ritrovarsi e costruire qualcosa insieme.","status":"DA INVIARE","note":"","action":"","when":1795105800000,"delivered":[],"uncertain":null,"decisionCode":null},{"id":"demo-6","date":"16/11/2026 10:30","to":"Giulia","text":"Ciao Giulia, buon compleanno! Ti auguro una giornata bellissima 🎉","status":"SIMULATO","note":"Simulazione completata. Nessun messaggio inviato.","action":"","when":1794821400000,"delivered":[],"uncertain":null,"decisionCode":null},{"id":"demo-7","date":"16/11/2026 16:30","to":"Equipe organizzativa","text":"Promemoria: raccogliamo le disponibilità entro venerdì.","status":"SIMULATO","note":"Simulazione completata. Nessun messaggio inviato.","action":"","when":1794843000000,"delivered":[],"uncertain":null,"decisionCode":null}]};const builtAt=1794913257835;const shift=Math.floor((Date.now()-builtAt)/86400000)*86400000;mock.rows.forEach(r=>r.when+=shift);globalThis.fetch=async(input,options={})=>{const url=String(input);let result;let status=200;try{if(url==='/api/info')result={demo:true,requiresToken:false};else if(url==='/api/state')result=structuredClone(mock);else if(options.method==='POST'){const p=JSON.parse(options.body||'{}');if(url==='/api/messages'){const parts=p.date.match(/^(\d{2})\/(\d{2})\/(\d{4}) (\d{2}):(\d{2})$/);if(!parts||!p.to.trim()||!p.text.trim())throw new Error('Completa i campi.');if(!mock.rows.some(r=>r.id===p.id))mock.rows.push({...p,status:'DA INVIARE',note:'Demo locale: nessun invio.',action:'',when:new Date(+parts[3],+parts[2]-1,+parts[1],+parts[4],+parts[5]).getTime(),delivered:[],uncertain:null,decisionCode:null});}else{const id=url.split('/')[3],r=mock.rows.find(x=>x.id===id);if(!r)throw new Error('Messaggio non trovato');if(url.endsWith('/decision')){if(p.code!==r.decisionCode)throw new Error('Codice non valido');r.uncertain=null;r.decisionCode=null;}r.status='DA INVIARE';r.note='Decisione registrata nella demo. Nessun invio reale.';}result={ok:true};}else throw new Error('Questa anteprima usa soltanto dati fittizi.');}catch(error){status=400;result={error:error.message};}return {ok:status===200,status,json:async()=>result};};
+  <script type="module">{
+let offsetFormatter, offsetZone;
+function tzOffsetMs(epochMs, timeZone) {
+  if (!offsetFormatter || offsetZone !== timeZone) {
+    offsetFormatter = new Intl.DateTimeFormat('en-US', {
+      timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', second: '2-digit',
+    });
+    offsetZone = timeZone;
+  }
+  const p = Object.fromEntries(offsetFormatter.formatToParts(new Date(epochMs)).map((x) => [x.type, x.value]));
+  const asUTC = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second);
+  return asUTC - Math.floor(epochMs / 1000) * 1000;
+}
+
+/** Converte un'ora "da orologio" (come scritta nel foglio) in istante UTC, nel fuso indicato. */
+function wallClockToEpoch(y, mo, d, h, mi, s, timeZone) {
+  const check = new Date(Date.UTC(y, mo - 1, d, h, mi, s));
+  if (
+    check.getUTCFullYear() !== y ||
+    check.getUTCMonth() !== mo - 1 ||
+    check.getUTCDate() !== d ||
+    check.getUTCHours() !== h ||
+    check.getUTCMinutes() !== mi || check.getUTCSeconds() !== s
+  ) {
+    return null; // data inesistente (es. 31/02, ora 25)
+  }
+  const guess = check.getTime();
+  let epoch = guess - tzOffsetMs(guess, timeZone);
+  epoch = guess - tzOffsetMs(epoch, timeZone); // secondo passaggio per il cambio ora legale
+  const wall = instant => instant + tzOffsetMs(instant, timeZone);
+  if (wall(epoch) !== guess) return null;
+  if (wall(epoch - 3600000) === guess || wall(epoch + 3600000) === guess) return null;
+  return epoch;
+}
+
+/**
+ * Interpreta il contenuto della cella "Data e ora".
+ * Accetta: numero seriale di Google Fogli, "gg/mm/aaaa hh:mm", "aaaa-mm-gg hh:mm".
+ * Restituisce millisecondi epoch oppure null.
+ */
+function parseSheetDate(value, timeZone) {
+  if (value === undefined || value === null || value === '') return null;
+
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value) || value < 1) return null;
+    const days = Math.floor(value);
+    const secs = Math.round((value - days) * 86400);
+    const wall = new Date(Date.UTC(1899, 11, 30) + days * 86400000 + secs * 1000);
+    return wallClockToEpoch(
+      wall.getUTCFullYear(),
+      wall.getUTCMonth() + 1,
+      wall.getUTCDate(),
+      wall.getUTCHours(),
+      wall.getUTCMinutes(),
+      wall.getUTCSeconds(),
+      timeZone,
+    );
+  }
+
+  const s = String(value).trim();
+  let m = s.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})[\sT,]+(\d{1,2})[:.](\d{2})(?::(\d{2}))?$/);
+  if (m) {
+    let y = +m[3];
+    if (y < 100) y += 2000;
+    return wallClockToEpoch(y, +m[2], +m[1], +m[4], +m[5], +(m[6] ?? 0), timeZone);
+  }
+  m = s.match(/^(\d{4})-(\d{2})-(\d{2})[\sT]+(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+  if (m) return wallClockToEpoch(+m[1], +m[2], +m[3], +m[4], +m[5], +(m[6] ?? 0), timeZone);
+  return null;
+}
+
+/** gg/mm/aaaa hh:mm:ss nel fuso indicato. */
+function formatLocal(epochMs, timeZone) {
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat('en-GB', {
+      timeZone,
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    })
+      .formatToParts(new Date(epochMs))
+      .map((x) => [x.type, x.value]),
+  );
+  return `${p.day}/${p.month}/${p.year} ${p.hour}:${p.minute}:${p.second}`;
+}
+(function installDemo(sampleRows,parseSheetDate) {
+  const timezone='Europe/Rome';
+  const mock={demo:true,dryRun:true,timezone,ready:false,workerAlive:false,sheetUrl:null,
+    contacts:[['Mario','Persona'],['Anna','Persona'],['Luca','Persona'],['Laura','Persona'],['Giulia','Persona'],['Gruppo volontari','Gruppo'],['Equipe organizzativa','Gruppo']],
+    rows:sampleRows(timezone).map(r=>({...r,when:parseSheetDate(r.date,timezone),delivered:r.id==='demo-2'?['Mario']:[],
+      uncertain:r.id==='demo-2'?'Anna':null,decisionCode:r.id==='demo-2'?'abcd1234':null}))};
+  globalThis.fetch=async(input,options={})=>{
+    const url=String(input);
+    let result,status=200;
+    try {
+      if(url==='/api/info')result={demo:true,requiresToken:false};
+      else if(url==='/api/state')result=structuredClone(mock);
+      else if(options.method==='POST'){
+        const p=JSON.parse(options.body||'{}');
+        if(url==='/api/messages'){
+          const when=parseSheetDate(p.date,timezone);
+          if(!(when>Date.now()) || !p.to.trim() || !p.text.trim())throw Error('Completa i campi e scegli un orario futuro.');
+          if(!mock.rows.some(r=>r.id===p.id))mock.rows.push({...p,status:'DA INVIARE',note:'Demo locale. Nessun invio.',action:'',when,delivered:[],uncertain:null,decisionCode:null});
+        }else{
+          const [,id,kind]=url.match(/^\/api\/messages\/([^/]+)\/(decision|retry)$/)||[];
+          const r=mock.rows.find(x=>x.id===id);
+          if(!r)throw Error('Messaggio non trovato');
+          if(kind==='decision'){
+            if(r.status!=='DA VERIFICARE' || !r.uncertain || !r.decisionCode || p.code!==r.decisionCode ||
+              !['RICEVUTO','NON RICEVUTO'].includes(p.decision))throw Error('Decisione non valida');
+            if(p.decision==='RICEVUTO')r.delivered.push(r.uncertain);
+            r.uncertain=null;r.decisionCode=null;
+          }else if(r.uncertain || !['ERRORE','PARZIALE'].includes(r.status))throw Error('Ripresa non consentita');
+          r.status='DA INVIARE';r.note='Decisione registrata nella demo. Nessun invio reale.';
+        }
+        result={ok:true};
+      }else throw Error('Questa anteprima usa soltanto dati fittizi.');
+    }catch(error){status=400;result={error:error.message};}
+    return {ok:status===200,status,json:async()=>result};
+  };
+})((timezone, now = Date.now()) => {
+  const [day, month, year] = formatLocal(now, timezone).slice(0, 10).split('/').map(Number);
+  const date = (days, hour) => {
+    const noon = Date.UTC(year, month - 1, day + days, 12);
+    return formatLocal(noon, timezone).slice(0, 10) + ' ' + String(hour).padStart(2, '0') + ':30';
+  };
+  return [
+    { id: 'demo-1', date: date(0, 18), to: 'Gruppo volontari', text: 'Ciao a tutti! Vi ricordo il nostro incontro di domani alle 18:30. Ci vediamo in sede 🌿', status: 'DA INVIARE', note: '', action: '' },
+    { id: 'demo-2', date: date(0, 19), to: 'Mario; Anna; Luca', text: 'Tutto confermato per sabato? Fatemi sapere quando riuscite.', status: 'DA VERIFICARE', note: 'Conferma non ricevuta per Anna. Verifica la chat prima di decidere.', action: '' },
+    { id: 'demo-3', date: date(1, 9), to: 'Equipe organizzativa', text: 'Buongiorno! Ecco il promemoria per la riunione: portate le vostre idee, al caffè pensiamo noi ☕', status: 'DA INVIARE', note: '', action: '' },
+    { id: 'demo-4', date: date(1, 12), to: 'Laura', text: 'Ciao Laura, ti mando il programma aggiornato appena è pronto. A presto!', status: 'DA INVIARE', note: '', action: '' },
+    { id: 'demo-5', date: date(2, 17), to: 'Gruppo volontari', text: 'Grazie per esserci stati. È stato bello ritrovarsi e costruire qualcosa insieme.', status: 'DA INVIARE', note: '', action: '' },
+    { id: 'demo-6', date: date(-1, 10), to: 'Giulia', text: 'Ciao Giulia, buon compleanno! Ti auguro una giornata bellissima 🎉', status: 'SIMULATO', note: 'Simulazione completata. Nessun messaggio inviato.', action: '' },
+    { id: 'demo-7', date: date(-1, 16), to: 'Equipe organizzativa', text: 'Promemoria: raccogliamo le disponibilità entro venerdì.', status: 'SIMULATO', note: 'Simulazione completata. Nessun messaggio inviato.', action: '' },
+  ];
+},parseSheetDate);
+}
 const $ = selector => document.querySelector(selector);
 const paths = {
   calendar:'M8 2v4m8-4v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm3 10h2m4 0h2m-8 4h2',
@@ -87,8 +228,9 @@ let toastTimer;
 function toast(message){ $('#toast-text').textContent=message; $('#toast').hidden=false; clearTimeout(toastTimer); toastTimer=setTimeout(()=>$('#toast').hidden=true,5000); }
 async function api(url, options={}) {
   const res=await fetch(url,{...options,headers:{'Content-Type':'application/json','X-WA-Client':'dashboard',Authorization:`Bearer ${accessToken}`,...options.headers}});
-  const result=await res.json();
-  if(!res.ok){ if(res.status===401 && !$('#login-dialog').open)$('#login-dialog').showModal(); throw new Error(result.error || 'Qualcosa non ha funzionato. Riprova.'); }
+  const result=await res.json().catch(()=>null);
+  if(!res.ok){ if(res.status===401 && !$('#login-dialog').open)$('#login-dialog').showModal(); throw new Error(result?.error || 'Qualcosa non ha funzionato. Riprova.'); }
+  if(!result)throw new Error('Risposta non valida dalla dashboard.');
   return result;
 }
 const post = (url,payload)=>api(url,{method:'POST',body:JSON.stringify(payload)});
@@ -185,14 +327,17 @@ function renderView(){
   }else{
     panel.append(el('h2','','Il tuo spazio, come lo vuoi tu.'));
     const settings=[['Modalità',data.demo?'Demo interattiva':data.dryRun?'Prova · nessun invio reale':'Invio reale','Il passaggio agli invii reali si effettua nella configurazione del worker.'],['Fuso orario',data.timezone,'Tutti gli orari sono interpretati in questo fuso, anche da un altro dispositivo.'],['Connessione',data.demo?'Nessun account collegato':data.ready?'WhatsApp collegato':data.workerAlive?'Worker attivo':'Worker non rilevato','La dashboard legge lo stato del worker; non abbina il tuo numero.'],['Accesso','Privato, su questo computer','Su un server usa un tunnel SSH. La dashboard non è pubblicata su Internet.'],['Esiti incerti','Conferma per destinatario','Una conferma riguarda soltanto la persona indicata. Gli altri restano in coda.']];
+    if(!data.demo)settings.push(['Ultimo ciclo concluso',data.lastCompleted?new Date(data.lastCompleted).toLocaleString('it-IT',{timeZone:data.timezone}):'Non ancora registrato','Il segnale di attività continua anche durante le elaborazioni lunghe.']);
     for(const [label,value,hint] of settings){const r=el('div','settings-row'),l=el('div');l.append(el('strong','',label),el('small','',hint));r.append(l,el('span','settings-value',value));panel.append(r);}
   }
 }
+let generation=0;
 async function refresh(showNotice=false){
+  const token=++generation;
   $('#refresh').disabled=true;
-  try{data=await api('/api/state');render();if(showNotice)toast('Agenda aggiornata. Tutto al suo posto.');}
-  catch(e){if(!$('#login-dialog').open){toast(e.message);if(!data){const empty=el('div','empty');empty.append(icon('alert'),el('h3','','La tua agenda non è disponibile.'),el('p','',e.message));$('#message-list').replaceChildren(empty);}}}
-  finally{$('#refresh').disabled=false;}
+  try{const next=await api('/api/state');if(token!==generation)return;data=next;render();if(showNotice)toast('Agenda aggiornata. Tutto al suo posto.');}
+  catch(e){if(token===generation && !$('#login-dialog').open){toast(e.message);if(!data){const empty=el('div','empty');empty.append(icon('alert'),el('h3','','La tua agenda non è disponibile.'),el('p','',e.message));$('#message-list').replaceChildren(empty);}}}
+  finally{if(token===generation)$('#refresh').disabled=false;}
 }
 function openCompose(copy={}){
   if(!data)return;

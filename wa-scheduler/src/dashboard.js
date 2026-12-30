@@ -20,8 +20,12 @@ async function body(req) {
   }
   return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
 }
-export const sampleRows = timezone => {
-  const date = (days, hour) => { const d = new Date(); d.setDate(d.getDate() + days); d.setHours(hour, 30, 0, 0); return formatLocal(d.getTime(), timezone).slice(0, 16); };
+export const sampleRows = (timezone, now = Date.now()) => {
+  const [day, month, year] = formatLocal(now, timezone).slice(0, 10).split('/').map(Number);
+  const date = (days, hour) => {
+    const noon = Date.UTC(year, month - 1, day + days, 12);
+    return formatLocal(noon, timezone).slice(0, 10) + ' ' + String(hour).padStart(2, '0') + ':30';
+  };
   return [
     { id: 'demo-1', date: date(0, 18), to: 'Gruppo volontari', text: 'Ciao a tutti! Vi ricordo il nostro incontro di domani alle 18:30. Ci vediamo in sede 🌿', status: 'DA INVIARE', note: '', action: '' },
     { id: 'demo-2', date: date(0, 19), to: 'Mario; Anna; Luca', text: 'Tutto confermato per sabato? Fatemi sapere quando riuscite.', status: 'DA VERIFICARE', note: 'Conferma non ricevuta per Anna. Verifica la chat prima di decidere.', action: '' },
@@ -102,13 +106,13 @@ export async function createDashboard({ cfg = loadConfig(), demo = false, sheet:
       if (url.pathname === '/api/state' && req.method === 'GET') {
         const rows = await getRows(); const st = journal();
         const runtime = readRuntime();
-        const contacts = demo ? [ ['Mario', 'Persona'], ['Anna', 'Persona'], ['Luca', 'Persona'], ['Laura', 'Persona'], ['Giulia', 'Persona'], ['Gruppo volontari', 'Gruppo'], ['Equipe organizzativa', 'Gruppo'] ] : [...await sheet.readRubrica()].map(([name, value]) => [name, /@g\.us$/.test(value) || !/^[+\d]/.test(value) ? 'Gruppo o alias' : 'Persona']);
+        const contacts = demo ? [ ['Mario', 'Persona'], ['Anna', 'Persona'], ['Luca', 'Persona'], ['Laura', 'Persona'], ['Giulia', 'Persona'], ['Gruppo volontari', 'Gruppo'], ['Equipe organizzativa', 'Gruppo'] ] : [...await sheet.readRubrica({display:true})].map(([name, value]) => [name, /@g\.us$/.test(value) || !/^[+\d]/.test(value) ? 'Gruppo o alias' : 'Persona']);
         const enriched = rows.filter(r => r.to || r.text || r.date).map(r => {
           const s = stateFor(r.id, st);
           return { ...r, when: parseSheetDate(r.date, cfg.timezone), delivered: Object.keys(s?.sent || {}), uncertain: s?.inflight || null, decisionCode: s?.inflightJid ? s.decisionCode || null : null };
         });
         json(res, 200, { demo, dryRun: cfg.dryRun, timezone: cfg.timezone, ready: demo ? false : runtime.ready && Date.now() - runtime.updatedAt < 90000,
-          workerAlive: !demo && Date.now() - runtime.updatedAt < 90000, rows: enriched, contacts,
+          lastCompleted:runtime.lastCompleted, workerAlive: !demo && Date.now() - runtime.updatedAt < 90000, rows: enriched, contacts,
           sheetUrl: demo ? null : `https://docs.google.com/spreadsheets/d/${encodeURIComponent(cfg.sheetId)}/edit` }); return;
       }
       if (req.method !== 'POST') { json(res, 404, { error: 'Operazione non trovata' }); return; }
@@ -143,7 +147,7 @@ export async function createDashboard({ cfg = loadConfig(), demo = false, sheet:
           if (!await sheet.update(row.id, patch, row)) throw new Error('Riga cambiata o assente. Aggiorna la pagina e ricontrolla.');
         };
         if (match[2] === 'decision') {
-          if (!st?.inflight || !st.inflightJid || payload.code !== st.decisionCode || !['RICEVUTO', 'NON RICEVUTO'].includes(payload.decision)) throw new Error('Verifica non più attuale o registro incompleto: aggiorna la pagina.');
+          if (row.status.trim().toUpperCase() !== 'DA VERIFICARE' || !st?.inflight || !st.inflightJid || !st.decisionCode || payload.code !== st.decisionCode || !['RICEVUTO', 'NON RICEVUTO'].includes(payload.decision)) throw new Error('Verifica non più attuale o registro incompleto: aggiorna la pagina.');
           const action = `${payload.decision} ${payload.code}`;
           if (demo) { row.action = action; row.note = 'Decisione registrata nella demo. Nessun invio reale.'; row.status = 'DA INVIARE'; delete demoStates[row.id]; }
           else await update({ action });
