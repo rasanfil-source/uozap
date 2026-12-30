@@ -45,7 +45,10 @@ export class Scheduler {
     const selected = rows.filter(r => (!this.cfg.eligible || this.cfg.eligible(r)) &&
       !(this.cfg.dryRun && isLiveId(r.id)));
     const fresh = selected.filter(r => !blank(r) && !r.id && PENDING.has(statusOf(r)));
-    for (const r of fresh) r.id = messageId(crypto.randomUUID(), { simulation: this.cfg.dryRun });
+    for (const r of fresh) {
+      r.batchRow = r.row; // The cloud batch selected this row before it had an ID.
+      r.id = messageId(crypto.randomUUID(), { simulation: this.cfg.dryRun });
+    }
     await this.sheet.setIds(fresh);
 
     const usable = [];
@@ -234,8 +237,11 @@ export class Scheduler {
     const failed = Object.create(null);
     let attachment;
     if (r.id.startsWith('file-') && !this.cfg.dryRun) {
+      if (!this.wa.loadAttachment) {
+        await this.#finish(r, 'ERRORE', 'Questo motore non supporta gli allegati. Nessun nuovo invio effettuato.');
+        return;
+      }
       try {
-        if (!this.wa.loadAttachment) throw new Error('Il worker non supporta gli allegati');
         attachment = await this.wa.loadAttachment(r.id);
       } catch {
         await this.#finish(r, 'ERRORE', 'Allegato non recuperabile. Nessun nuovo invio effettuato.');

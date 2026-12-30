@@ -11,6 +11,9 @@ const required=['GOOGLE_SERVICE_ACCOUNT_JSON','SHEET_ID','RITMO_SESSION_KEY'];
 const values=await envValues(panelId);
 for(const key of required)if(!values[key])throw Error('Valore assente o non leggibile. Configurare il motore senza copiare segreti dal pannello. Variabile '+key);
 const panelKeys=await api.getEnvVars({account_id:accountId,site_id:panelId,context_name:'production'});
+for(const key of ['RITMO_OWNER_EMAIL','RITMO_PANEL_ORIGIN']){
+  if(!panelKeys.some(entry=>entry.key===key))throw Error('Configura prima sul pannello in produzione la variabile '+key);
+}
 if(panelKeys.some(entry=>entry.key==='RITMO_MACHINE_KEY'))throw Error('Pannello già configurato. Preparazione interrotta per preservare le chiavi.');
 if(!engine) {
   const {RITMO_TEAM_SLUG:account_slug,RITMO_ENGINE_NAME:name}=process.env;

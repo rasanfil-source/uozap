@@ -12,6 +12,8 @@ function num(env, key, fallback) {
 }
 
 export function loadConfig(env = process.env) {
+  const defaultCountryCode = (env.DEFAULT_COUNTRY_CODE ?? '39').trim().replace(/^\+/, '');
+  if (!/^[1-9]\d{0,2}$/.test(defaultCountryCode)) throw Error('DEFAULT_COUNTRY_CODE deve contenere da 1 a 3 cifre, senza zero iniziale');
   const cfg = {
     root,
     dataDir: path.resolve(root, env.DATA_DIR || 'data'),
@@ -27,7 +29,7 @@ export function loadConfig(env = process.env) {
     maxLateMs: num(env, 'MAX_LATE_MINUTES', 120) * 60_000,
     delayMinMs: num(env, 'DELAY_MIN_SECONDS', 3) * 1000,
     delayMaxMs: num(env, 'DELAY_MAX_SECONDS', 8) * 1000,
-    defaultCountryCode: (env.DEFAULT_COUNTRY_CODE || '39').replace(/\D/g, ''),
+    defaultCountryCode,
     pairingNumber: (env.WA_PAIRING_NUMBER || '').replace(/\D/g, '') || null,
     // Prudenza: se DRY_RUN non è impostato, il programma NON invia nulla. Per l'invio reale serve DRY_RUN=false esplicito.
     dryRun: env.DRY_RUN !== 'false',

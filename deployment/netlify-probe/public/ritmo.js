@@ -187,6 +187,7 @@ const pollOption1 = $('poll-option-1');
 const pollOption2 = $('poll-option-2');
 function syncMessageType() {
   const active = pollMode.checked;
+  $('text').required = active;
   pollOptions.hidden = !active;
   if (active) fileInput.value='';
   fileInput.hidden = active;
@@ -240,7 +241,7 @@ migrateButton.onclick=async()=>{
 };
 let catalog=[];
 const openComposer = $('compose').onclick;
-let composerSimulation;
+let composerSimulation, composerVersion;
 let draftId;
 $('message-form').addEventListener('input',()=>{draftId=crypto.randomUUID();});
 $('compose').onclick = async () => {
@@ -254,6 +255,7 @@ $('compose').onclick = async () => {
   }
   draftId=crypto.randomUUID();
   composerSimulation = state.settings.dryRun;
+  composerVersion = state.settingsVersion;
   listPicker.textContent='';listPicker.append(new Option('Destinatari manuali', ''),
     ...catalog.map(item=>new Option(item.name+' · '+item.count+'/256',item.name)));
   listPicker.onchange();
@@ -267,6 +269,12 @@ $('message-form').onsubmit = async event => {
   const text = $('text').value;
   const isPoll = pollMode.checked;
   const options = [pollOption1.value.trim(), pollOption2.value.trim()];
+  if(isPoll && (!text.trim() || text.trim().length>255)){
+    $('text').setCustomValidity('La domanda deve contenere da 1 a 255 caratteri.');
+    $('text').reportValidity();
+    $('text').setCustomValidity('');
+    return;
+  }
   if ((isPoll && (file || !options.every(Boolean) || options[0].toLocaleLowerCase() === options[1].toLocaleLowerCase()))
       || (!isPoll && !file && !text.trim()) || file?.size > 4_000_000) {
     $('text').setCustomValidity(isPoll ? 'Inserisci la domanda e due opzioni diverse. I sondaggi non hanno allegati.' : 'Inserisci testo o scegli un allegato di massimo 4 MB.');
@@ -278,7 +286,7 @@ $('message-form').onsubmit = async event => {
   const requestId=draftId;
   const draft={action:'add',requestId,date:$('date').value.replace('T',' '),to:$('recipient').value,
     list:listPicker.value,revision:catalog.find(item=>item.name===listPicker.value)?.revision,
-    simulation:composerSimulation,text,poll:isPoll?{values:options}:undefined};
+    settingsVersion:composerVersion,simulation:composerSimulation,text,poll:isPoll?{values:options}:undefined};
   try {
     let attachment;
     if (file) {

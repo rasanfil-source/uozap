@@ -2,7 +2,7 @@
 
 ## Collaudo ripetibile senza pubblicare
 
-Linux, Node 22.16.0 e Chromium. Su questa revisione sono passati 106 test del worker e 65 test cloud, senza salti. La verifica Playwright è separata dai 171 test Node.
+Linux, Node 22.16.0 e Chromium. Su questa revisione sono passati 107 test del worker e 66 test cloud, senza salti. La verifica Playwright è separata dai 173 test Node.
 
 | Prova | Cosa controlla |
 |---|---|

@@ -21,6 +21,7 @@ test('Apps Script: firma, sostituzione, annullamento, recupero dopo errore',()=>
       newTrigger:name=>({timeBased:()=>({at:d=>({create:()=>alarms.add({getHandlerFunction:()=>name,time:+d})})})})}
   };
   vm.runInNewContext(readFileSync(new URL('../alarm-script/Code.gs',import.meta.url),'utf8'),api);
+  for(const contents of ['{','null','[]'])assert.doesNotThrow(()=>api.doPost({postData:{contents}}));
   const stamp=String(Date.now()), send=signature=>api.doPost({postData:{contents:JSON.stringify({stamp,signature})}});
   assert.equal(send('bad'),'denied');assert.equal(calls,0);
   assert.equal(send(createHmac('sha256',key).update('refresh:'+stamp).digest('hex')),'ok');

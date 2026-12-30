@@ -137,7 +137,7 @@ export async function execute(db,token,cfg,run){
   const ids=new Set(s.batch?.map(x=>x.identity));
   const eligible=r=>!s.batch||ids.has(digest(r.id||r.row));
   const deferred=new Set();
-  eligible.defer=r=>deferred.add(digest(r.id||r.row));
+  eligible.defer=r=>deferred.add(digest(r.batchRow ?? (r.id||r.row)));
   let reason;
   try{await run(eligible)}catch(e){reason=diagnosis(e,'ELABORAZIONE')}
   const elapsed=Date.now()-at;

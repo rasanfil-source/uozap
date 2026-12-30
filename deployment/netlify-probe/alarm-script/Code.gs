@@ -6,7 +6,11 @@ function mac_(message) {
     .map(b => ('0' + (b & 255).toString(16)).slice(-2)).join('');
 }
 function doPost(event) {
-  const data = JSON.parse(event.postData.contents);
+  let data;
+  try { data = JSON.parse(event.postData.contents); }
+  catch (_) { return ContentService.createTextOutput('denied'); }
+  if (!data || typeof data.stamp !== 'string' || typeof data.signature !== 'string')
+    return ContentService.createTextOutput('denied');
   if (!/^\d{13}$/.test(data.stamp) || Math.abs(Date.now()-Number(data.stamp))>90000 ||
       data.signature !== mac_('refresh:'+data.stamp)) return ContentService.createTextOutput('denied');
   sincronizza_();

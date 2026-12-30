@@ -148,3 +148,14 @@ test('un cambio modalità non riapre una riga isolata, anche tra lavoro e consun
   assert.deepEqual(summary(switched).isolated,[2]);
   assert.deepEqual(plan(rows,live,switched,now).batch,[]);
 });
+
+test('rinvio di una riga manuale appena identificata',async t=>{
+  const r=rig(t);
+  r.values[0][5]='';
+  await r.tick();
+  await r.run(eligible=>{
+    assert.ok(eligible({row:2,id:''}));
+    eligible.defer({row:2,batchRow:2,id:'nuovo'});
+  });
+  assert.deepEqual(r.state().completed,[]);
+});

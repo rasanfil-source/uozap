@@ -14,7 +14,7 @@ async function contacts(){
 }
 import {snapshot,summary,reset} from '../economy.mjs';
 import { verifyMachine, engineRequest } from '../machine-auth.mjs';
-import { controls, settings, readSettings, store, sessionKey } from '../engine-state.mjs';
+import { controls, readSettings, store, sessionKey } from '../engine-state.mjs';
 import { sheetValues } from '../lite-sheet.mjs';
 import { sessionEnvelope } from '../session-envelope.mjs';
 import { parseSheetDate } from '../../../wa-scheduler/src/util.js';
@@ -136,7 +136,10 @@ export default async function(request,context) {
       }
       const { GoogleSheet }=await import('../../../wa-scheduler/src/sheet.js');
       const sheet=new GoogleSheet({sheetId:process.env.SHEET_ID,tabs:{messages:'Messaggi',contacts:'Rubrica',groups:'Gruppi'}},{info(){},warn(){}},{credentialsJson:process.env.GOOGLE_SERVICE_ACCOUNT_JSON,sheetsOnly:true});
-      const simulation = data.simulation === true || (await settings()).dryRun;
+      const current = await readSettings(controls());
+      if(data.settingsVersion !== undefined && data.settingsVersion !== current.version)
+        throw Object.assign(new ListError('Impostazioni cambiate. Aggiorna il pannello e riapri la composizione.'),{code:'SETTINGS_CHANGED'});
+      const simulation = data.simulation === true || current.settings.dryRun;
       // A retry after a lost response must not append a second live message.
       const requestId=data.requestId ?? randomUUID();
       if(typeof requestId!=='string' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(requestId))

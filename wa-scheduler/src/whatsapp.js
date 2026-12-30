@@ -57,7 +57,10 @@ export class WhatsApp {
 
   #loadGroups() {
     try {
-      return JSON.parse(fs.readFileSync(this.groupsFile, 'utf8'));
+      const cache = JSON.parse(fs.readFileSync(this.groupsFile, 'utf8'));
+      if (typeof cache?.account !== 'string' || !cache.account || !Number.isFinite(cache.fetchedAt)
+          || !Array.isArray(cache.groups) || !cache.groups.every(g => typeof g?.id === 'string' && typeof g.subject === 'string')) return null;
+      return cache;
     } catch {
       return null;
     }
@@ -318,6 +321,9 @@ export class WhatsApp {
 
 /** Modalità di prova (DRY_RUN=true): non si collega a WhatsApp, scrive solo nel log. */
 export class DryRunWhatsApp {
+  async selfJid() {
+    return 'prova-me@s.whatsapp.net';
+  }
   constructor(cfg, log) {
     this.log = log;
     this.onFatal = null;

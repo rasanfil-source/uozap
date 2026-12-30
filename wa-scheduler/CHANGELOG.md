@@ -8,6 +8,9 @@
 
 ## Correzioni prima della pubblicazione
 
+- La simulazione di «Me stesso» usa un contatto personale fittizio. Il rinvio conserva il riferimento iniziale della riga manuale. Il pannello verifica la versione delle impostazioni sul motore prima di salvare.
+- Verifiche aggiuntive per sondaggi, registro locale, prefisso telefonico, cache dei gruppi e richieste alla sveglia.
+
 - Inserimento diretto in A–C, cambio di modalità in pausa e conferma della coda prima della ripresa reale. Separazione delle righe di prova, gestione delle risposte tardive e protezione degli annullamenti.
 - Recupero delle prenotazioni interrotte, limiti per le chiamate a Fogli e controlli su numeri, gruppi, sondaggi e liste. Le risposte incerte restano bloccate.
 - Avvisi completi, segnale di attività locale indipendente dal ciclo di lavoro e controllo automatico della demo.

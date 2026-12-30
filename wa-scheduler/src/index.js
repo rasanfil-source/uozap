@@ -25,7 +25,7 @@ async function main() {
   }
 
   // In prova (DRY_RUN) registro degli invii separato da quello reale: le simulazioni non influenzano mai gli invii veri.
-  const state = new State(path.join(cfg.dataDir, cfg.dryRun ? 'state.dryrun.json' : 'state.json'), log);
+  const state = new State(path.join(cfg.dataDir, cfg.dryRun ? 'state.dryrun.json' : 'state.json'));
   const guard = new Coordinator({ request: options => sheet.request(options), projectId: sheet.projectId,
     sheetId: cfg.sheetId, ownerId: installationId(cfg.dataDir), database: cfg.firestoreDatabase });
   await guard.acquire();

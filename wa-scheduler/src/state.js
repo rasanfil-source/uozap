@@ -34,6 +34,9 @@ export class State {
       this.data = JSON.parse(fs.readFileSync(file, 'utf8'));
       if (!this.data || Array.isArray(this.data) || typeof this.data !== 'object' ||
           Object.values(this.data).some(v => !v || typeof v !== 'object' || Array.isArray(v) ||
+            (v.decisions !== undefined && !Array.isArray(v.decisions)) ||
+            ['inflight','inflightJid','finalStatus','decisionCode'].some(k => v[k] != null && typeof v[k] !== 'string') ||
+            (v.reservation != null && (typeof v.reservation.token !== 'string' || typeof v.reservation.dryRun !== 'boolean')) ||
             ['sent','jids','labels'].some(key => v[key] !== undefined && (!v[key] || typeof v[key] !== 'object' || Array.isArray(v[key]))))) throw new Error('Formato non valido');
     } catch (cause) {
       if (cause.code === 'ENOENT') this.data = Object.create(null);

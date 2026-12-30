@@ -186,6 +186,11 @@ test('PWA → pannello → sveglia GAS → coda → Fogli → WhatsApp simulato 
   assert.equal((await configure(old,{paused:false,dryRun:false})).status,409);
   assert.equal((await configure(old,{dryRun:false})).status,200);
   const frozen=await readPanel();
+  const stale=await panel(new Request(origin,{method:'POST',headers:{origin},body:JSON.stringify({
+    action:'add',settingsVersion:old.settingsVersion,date:'2026-12-30 07:46',to:'Me stesso',text:'bozza'
+  })}));
+  assert.equal(stale.status,409);
+  assert.equal(rows.length,0);
   rows.push(['2026-12-30 07:46','Me stesso','nuovo']);
   assert.equal((await configure(frozen,{paused:false})).status,409);
   rows.pop();

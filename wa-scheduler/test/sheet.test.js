@@ -122,3 +122,21 @@ test('nome originale in dashboard e chiave normalizzata nel worker',async()=>{
   assert.ok((await s.readRubrica({display:true})).has('Mario Rossi'));
   assert.ok((await s.readRubrica()).has('mario rossi'));
 });
+
+test('simulazione personale indipendente dalla Rubrica e prefisso locale valido',async()=>{
+  const {DryRunWhatsApp}=await import('../src/whatsapp.js');
+  const {loadConfig}=await import('../src/config.js');
+  const {Scheduler}=await import('../src/scheduler.js');
+  assert.throws(()=>loadConfig({DEFAULT_COUNTRY_CODE:'abc'}),/DEFAULT_COUNTRY_CODE/);
+  assert.equal(loadConfig({DEFAULT_COUNTRY_CODE:'+39'}).defaultCountryCode,'39');
+  for(const alias of [false,true]){
+    const log={info(){},warn(){}},wa=new DryRunWhatsApp({},log),journal={};
+    const row={row:2,id:'',status:'',note:'',date:'30/12/2026 10:00',to:'Me stesso',text:'Fittizio'};
+    const sheet={readMessages:async()=>({rows:[{...row}]}),readRubrica:async()=>new Map(alias?[['me stesso','+393331234567']]:[]),
+      get:async()=>({...row}),update:async(id,v)=>{Object.assign(row,v);return true},setIds:async ([x])=>{row.id=x.id}};
+    const state={get:()=>journal,set:(_,patch)=>{Object.assign(journal,patch)}};
+    await new Scheduler({wa,state,sheet,cfg:{timezone:'Europe/Rome',dryRun:true,maxLateMs:60000},now:()=>Date.UTC(2026,11,30,9),log}).tick();
+    assert.equal(journal.labels['Me stesso'],'prova-me@s.whatsapp.net');
+    assert.equal(row.status,'SIMULATO');
+  }
+});
