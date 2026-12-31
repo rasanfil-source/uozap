@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import { auth, sheets } from '@googleapis/sheets';
 import { haltedStatus, norm, sleep } from './util.js';
-import { normalizePoll, parsePollCell } from './poll.js';
+import { normalizePoll, parsePollCell, pollValue } from './poll.js';
 
 function samePoll(row, cell) {
   if (Object.hasOwn(row,'pollCell')) return Object.is(row.pollCell,cell??'');
@@ -147,13 +147,14 @@ export class GoogleSheet {
       () =>
         this.api.spreadsheets.values.get({
           spreadsheetId: this.id,
-          range: `${tabName(t)}!A2:H`,
+          range: `${tabName(t)}!A1:H`,
           valueRenderOption: 'UNFORMATTED_VALUE',
           dateTimeRenderOption: 'SERIAL_NUMBER',
         }),
       'lettura messaggi',
     );
-    const rows = (res.data.values || []).map((v, i) => this.#message(v, i+2));
+    const [header=[], ...values] = res.data.values || [];
+    const rows = values.map((v, i) => this.#message(v, i+2,header[7]));
     return { rows };
   }
 
@@ -176,9 +177,9 @@ export class GoogleSheet {
   }
 
   /** Rilegge stato ed esito della riga con quell'ID (null se non esiste più). */
-  #message(v,row) {
+  #message(v,row,header) {
     let poll = null, pollError = '';
-    try { poll = parsePollCell(v[7]); } catch (error) { pollError = error.message; }
+    try { poll = parsePollCell(pollValue(header,v[7],v[5])); } catch (error) { pollError = error.message; }
     return {
       row, date: v[0] ?? '', to: String(v[1] ?? ''), text: String(v[2] ?? ''),
       status: String(v[3] ?? ''), note: String(v[4] ?? ''), id: String(v[5] ?? '').trim(),
@@ -192,18 +193,18 @@ export class GoogleSheet {
     if (!Number.isSafeInteger(row) || row < 2) return this.get(id);
     const tab = tabName(this.cfg.tabs.messages);
     const {data} = await this.#retry(() => this.api.spreadsheets.values.batchGet({
-      spreadsheetId:this.id, ranges:[tab+'!F2:F', tab+'!A'+row+':H'+row],
+      spreadsheetId:this.id, ranges:[tab+'!F2:F', tab+'!A'+row+':H'+row,tab+'!H1'],
       valueRenderOption:'UNFORMATTED_VALUE', dateTimeRenderOption:'SERIAL_NUMBER'
     }), 'controllo prenotazione');
-    if (data.valueRanges?.length !== 2) throw Error('Verifica prenotazione incompleta');
-    const [ids,target] = data.valueRanges;
+    if (data.valueRanges?.length !== 3) throw Error('Verifica prenotazione incompleta');
+    const [ids,target,header] = data.valueRanges;
     const matches = (ids.values || []).flatMap((v,i)=>String(v[0] ?? '').trim()===id ? [i+2] : []);
     if (matches.length > 1) throw Error('ID duplicato: invio sospeso');
     if (!matches.length) return null;
     if (matches[0] !== row) return this.get(id);
     const cells = target.values?.[0];
     if (!cells || String(cells[5] ?? '').trim() !== id) return null;
-    return this.#message(cells,row);
+    return this.#message(cells,row,header.values?.[0]?.[0]);
   }
 
   async get(id) {
@@ -380,9 +381,9 @@ export class GoogleSheet {
     const t = this.cfg.tabs.messages;
     const response = await this.#retry(() => this.api.spreadsheets.values.get({ spreadsheetId: this.id, range: `${tabName(t)}!H1:H`, valueRenderOption: 'UNFORMATTED_VALUE' }), 'lettura intestazione');
     const values = response.data.values || [];
-    const header = values[0]?.[0];
-    if ((header && header !== 'Sondaggio JSON') || (!header && values.slice(1).some(row => row.some(value => value !== '')))) {
-      throw new Error('La colonna H è occupata: sposta i dati prima di programmare un sondaggio.');
+    const header = String(values[0]?.[0] ?? '');
+    if ((header && header.trim().toLowerCase() !== 'sondaggio json') || (!header && values.slice(1).some(row => row.some(value => value !== '')))) {
+      throw Object.assign(Error('La colonna H è occupata. Sposta gli appunti prima di programmare un sondaggio.'),{code:'POLL_COLUMN_OCCUPIED',notAppended:true});
     }
     if (!header) await this.#retry(() => this.api.spreadsheets.values.update({ spreadsheetId: this.id, range: `${tabName(t)}!H1`, valueInputOption: 'RAW', requestBody: { values: [['Sondaggio JSON']] } }), 'intestazione', 'write');
   }
@@ -397,6 +398,7 @@ export class GoogleSheet {
         : [date,to,text,'','',id,id?.startsWith('file-') ? 'ALLEGATO:'+id : ''];
       await this.budget.take('write');
     } catch (error) {
+      if (error.code==='POLL_COLUMN_OCCUPIED') throw error;
       throw Object.assign(new Error('Preparazione riga non riuscita', {cause:error}), {notAppended:true});
     }
     try {
@@ -414,19 +416,21 @@ export class GoogleSheet {
 
   /** Riscrive la scheda "Gruppi" (nome, id) per comodità di consultazione. */
   async writeGroups(groups, stamp) {
-    const t = this.cfg.tabs.groups;
-    await this.#retry(() => this.api.spreadsheets.values.clear({ spreadsheetId: this.id, range: `${tabName(t)}!A2:C` }), 'pulizia gruppi', 'write');
-    if (!groups.length) return;
-    const sorted = [...groups].sort((a, b) => a.subject.localeCompare(b.subject, 'it'));
-    await this.#retry(
-      () =>
-        this.api.spreadsheets.values.update({
-          spreadsheetId: this.id,
-          range: `${tabName(t)}!A2`,
-          valueInputOption: 'RAW',
-          requestBody: { values: sorted.map((g) => [g.subject, g.id, stamp]) },
-        }),
-      'scrittura gruppi', 'write',
-    );
+    const range = tabName(this.cfg.tabs.groups)+'!A2:C';
+    const api = this.api.spreadsheets.values;
+    const spreadsheetId = this.id;
+    const sorted = [...groups].sort((a,b)=>a.subject.localeCompare(b.subject,'it') || a.id.localeCompare(b.id));
+    const {data} = await this.#retry(()=>api.get({spreadsheetId,range,valueRenderOption:'UNFORMATTED_VALUE'}),'lettura gruppi');
+    const before = data.values || [];
+    if (before.length===sorted.length && sorted.every((g,i)=>
+      before[i][0]===g.subject && before[i][1]===g.id && before[i][2])) return false;
+
+    // One replacement including any stale tail. Never clear first: a failing
+    // request must not leave the operator with a transiently empty directory.
+    const values=sorted.map(g=>[g.subject,g.id,stamp]);
+    while (values.length<before.length) values.push(['','','']);
+    await this.#retry(()=>api.update({spreadsheetId,range,valueInputOption:'RAW',
+      requestBody:{values}}),'scrittura gruppi','write');
+    return true;
   }
 }

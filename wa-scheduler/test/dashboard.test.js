@@ -109,3 +109,41 @@ test('risposta persa e contenuto cambiato non producono un falso successo',async
   assert.equal(state.workerAlive,false);
   assert.equal(state.stopping,true);
 });
+
+test('il processo della dashboard non stampa il segreto neppure al primo avvio',async t=>{
+  const {spawn}=await import('node:child_process');
+  const {fileURLToPath}=await import('node:url');
+  const {once}=await import('node:events');
+  const dir=cfg().dataDir;
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const keyFile=path.join(dir,'mock.json');
+  fs.writeFileSync(keyFile,JSON.stringify({project_id:'fake',client_email:'mock@example.test',private_key:'fake'}));
+  const port=http.createServer();
+  port.listen(0,'127.0.0.1');await once(port,'listening');
+  const uiPort=String(port.address().port);
+  await new Promise(resolve=>port.close(resolve));
+  for(let n=0;n<2;n++){
+    const proc=spawn(process.execPath,[fileURLToPath(new URL('../src/dashboard.js',import.meta.url))],{
+      env:{...process.env,DATA_DIR:dir,GOOGLE_KEY_FILE:keyFile,UI_PORT:uiPort,SHEET_ID:'fake'}
+    });
+    let logs='',started=false;
+    const timer=setTimeout(()=>proc.kill(),6000);
+    for(const stream of [proc.stdout,proc.stderr])stream.on('data',chunk=>{
+      logs+=chunk;
+      if(!started && logs.includes('127.0.0.1:'+uiPort)){started=true;setTimeout(()=>proc.kill(),100)}
+    });
+    await once(proc,'close');clearTimeout(timer);
+    assert.ok(started);
+    const token=fs.readFileSync(path.join(dir,'dashboard-token'),'utf8').trim();
+    assert.ok(token.length>=32);
+    assert.ok(!logs.includes(token),'il token è finito nei log');
+  }
+});
+
+test('le note private di H restano fuori dalla risposta della dashboard',async t=>{
+  const sheet={readMessages:async()=>({rows:[{id:'uno',date:'01/01/2027 10:00',text:'Ciao',to:'A',status:'',pollCell:'riservato'}]}),readRubrica:async()=>new Map()};
+  const app=await fixture(t,{demo:false,sheet,token:'a'.repeat(64)});
+  const response=await app.request('/api/state');
+  assert.equal(response.status,200);
+  assert.doesNotMatch(await response.text(),/pollCell|riservato/);
+});

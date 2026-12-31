@@ -1,3 +1,4 @@
+import {sessionLeaseMs} from '../timing.mjs';
 import {refreshAlarm} from '../alarm.mjs';
 import {execute,diagnosis} from '../economy.mjs';
 import { verifyMachine } from '../machine-auth.mjs';
@@ -28,7 +29,7 @@ export default async function(request) {
         return !current.paused && current.dryRun === cfg.dryRun;
       };
       try {
-        await runSheetTick({eligible,env:{...process.env,DRY_RUN:cfg.dryRun?'true':'false'},blobs,journal:store('ritmo-message-journal'),key,bufferJSON:runtime.BufferJSON,openWhatsApp:cloudWhatsApp,attachments:attachmentStore(store('ritmo-attachments'),key),canContinue,leaseMs:1_200_000,maxRunMs:720_000});
+        await runSheetTick({eligible,env:{...process.env,DRY_RUN:cfg.dryRun?'true':'false'},blobs,journal:store('ritmo-message-journal'),key,bufferJSON:runtime.BufferJSON,openWhatsApp:cloudWhatsApp,attachments:attachmentStore(store('ritmo-attachments'),key),canContinue,leaseMs:sessionLeaseMs,maxRunMs:720_000});
       } catch (error) {
         const message = error?.code === 'SHEET_RESULT' ? 'Esito salvato nel registro, aggiornamento del foglio non confermato.'
           : error?.code === 'SHEET_CLAIM' ? 'Prenotazione sul foglio non riuscita. Controlla la programmazione.'
@@ -40,7 +41,7 @@ export default async function(request) {
     } else {
       const seal=sessionEnvelope(key,'pairing-notice');
       const publish=(status,qr)=>store('ritmo-pairing-notices').set('current',seal.seal(Buffer.from(JSON.stringify({status,qr,at:Date.now(),expiresAt:Date.now()+25_000}))));
-      await withNetlifySession({blobs,key,sessionId:'ritmo',bufferJSON:runtime.BufferJSON,leaseMs:1_200_000},async session=>{
+      await withNetlifySession({blobs,key,sessionId:'ritmo',bufferJSON:runtime.BufferJSON,leaseMs:sessionLeaseMs},async session=>{
         let writes=Promise.resolve();
         const queue=(status,qr)=>writes=writes.catch(()=>{}).then(()=>publish(status,qr));
         try {

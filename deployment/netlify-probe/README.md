@@ -98,3 +98,13 @@ Se Ritmo indica che il foglio ha rifiutato la riga puoi riprovare. Se il salvata
 Usa il formato testo per i numeri e scrivi il prefisso internazionale con `+` oppure `00`. Un numero italiano che inizia con `390` senza segno viene rifiutato perché ambiguo. Per nomi brevi composti solo da cifre controlla prima la Rubrica. Una lista con voci non valide viene esclusa per intero dal catalogo fino alla correzione. Gli omonimi con recapiti diversi sono esclusi dai suggerimenti.
 
 La preparazione della pubblicazione richiede le dipendenze installate nelle due cartelle del progetto e spazio temporaneo per copiarle. Il comando di pubblicazione resta riservato al rilascio autorizzato.
+
+## Gestione dei dati e configurazione nella 3.3.5
+
+- Il cloud usa `Europe/Rome` e le schede `Messaggi`, `Rubrica` e `Gruppi` definite in `sheet-config.mjs`. Le opzioni locali non cambiano questi valori. PWA e GAS richiedono la stessa convenzione.
+- Nei vecchi fogli con H1 uguale a `Note` o `Appunti`, una nota testuale semplice resta nel foglio e viene esclusa dai dati del sondaggio. Gli ID di sondaggio o i contenuti strutturati incoerenti richiedono verifica. Prima di creare sondaggi sposta gli appunti in una colonna libera dopo H e libera H, intestazione compresa.
+- In Esito, le posizioni dei destinatari partono da 1. I log dei tentativi riportano i conteggi per categoria. La diagnosi non autorizza il reinvio di un messaggio incerto.
+- I nomi dei gruppi vengono ricontrollati per ogni nuova sessione cloud. La scheda Gruppi viene riscritta solo se cambia o se manca il riferimento temporale. La data indica l'ultima scrittura. Un errore di sincronizzazione viene segnalato nei log.
+- I log `Ritmo archivio` misurano le creazioni confermate di allegati e bozze. `encryptedBytes` misura i byte dell'allegato cifrato e codificato. `initialBytes` misura il JSON iniziale della bozza. Una risposta persa può lasciare una creazione fuori dal conteggio. Le modifiche successive, i dati già presenti e lo spazio fatturato richiedono una misura separata.
+- Nessuna cancellazione automatica. Prima di valutare una rimozione occorre riconciliare foglio, allegati, richieste e storico, escludere utilizzi pendenti, riprendibili o incerti e verificare un backup ripristinabile. I riferimenti che impediscono una seconda programmazione o consegna vanno preservati anche dopo la chiusura.
+- `targets.json` contiene l'ID del pannello usato dagli strumenti di amministrazione, dal controllo della destinazione e dallo script PowerShell. L'ID motore resta nel file locale `deployment/engine.json`. In GAS verifica la proprietà `RITMO_PANEL_URL` come indicato nella guida della sveglia. Il controllo ordinario resta ogni 30 minuti.

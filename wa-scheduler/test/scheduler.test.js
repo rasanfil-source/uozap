@@ -812,3 +812,18 @@ test('ultima conferma manuale chiude anche offline e oltre la scadenza',async()=
   assert.equal(wa.sent.length,0);
   assert.equal(state.get(manual.id).finalStatus,'INVIATO');
 });
+
+test('diagnosi per posizione senza testo, numeri o eccezioni grezze, riprova solo il mancante',async()=>{
+  const {sched,sheet,wa,state,cfg}=setup([{id:'msg-retry',date:'17/11/2026 10:00',to:'1@g.us;Riservato',text:'segreto'}]);
+  cfg.eligible=()=>true;
+  const reports=[];sched.log={...silent,retry:counts=>reports.push(counts)};
+  wa.findGroups=async()=>{throw Object.assign(Error('segreto 123456'),{code:'ETIMEDOUT'})};
+  await sched.tick();
+  const r=sheet.rows[0];
+  assert.equal(r.status,'DA INVIARE');assert.match(r.note,/2.*tempo/i);
+  assert.equal(state.get(r.id).finalNote,r.note);
+  assert.ok(reports.length);assert.doesNotMatch(JSON.stringify([reports,r.note]),/segreto|123456|Riservato|1@g.us/);
+  wa.findGroups=async()=>[{id:'2@g.us'}];await sched.tick();
+  assert.deepEqual(wa.sent.map(x=>x.jid),['1@g.us','2@g.us']);
+  assert.equal(r.status,'INVIATO');
+});

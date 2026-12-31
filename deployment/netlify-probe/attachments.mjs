@@ -23,6 +23,7 @@ export function attachmentStore(blobs, key) {
     async save(id, file) {
       const encrypted = sessionEnvelope(key, id).seal(Buffer.from(JSON.stringify(validateAttachment(file))));
       if (!(await blobs.set(id, encrypted, { onlyIfNew: true })).modified) throw new Error('Allegato già presente');
+      console.info('Ritmo archivio', {attachmentsAdded:1, encryptedBytes:Buffer.byteLength(encrypted)});
     },
     async ensure(id, file) {
       // A conditional write may have succeeded even if its response was lost.

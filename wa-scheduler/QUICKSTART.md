@@ -18,7 +18,7 @@ Apri http://127.0.0.1:3000. Agenda, ricerca, nuovo messaggio e verifica dei dest
 2. Esegui `npm ci`, copia `.env.example` in `.env`, inserisci `SHEET_ID` e copia la chiave in `secrets/service-account.json`.
 3. Lascia `DRY_RUN=true`, esegui `npm run check`, `npm test`, poi `npm start`.
 4. Aggiungi una riga di prova nel foglio: deve diventare `SIMULATO`.
-5. Avvia `npm run dashboard` in un secondo terminale. Apri l'indirizzo locale e usa il codice di accesso mostrato nel terminale.
+5. Avvia `npm run dashboard` in un secondo terminale. Apri l'indirizzo locale e leggi il codice nel file privato `dashboard-token` della cartella dati (di norma `data/dashboard-token`).
 6. Per l'abbinamento e il primo messaggio reale verso un **tuo secondo numero** e un **gruppo di prova**, leggi README §5. Non abilitare altri destinatari prima del collaudo.
 
 ## Una conferma manca?

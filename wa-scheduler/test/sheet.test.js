@@ -21,10 +21,10 @@ function fixture() {
   return sheet;
 }
 test('adattatore Google: rilettura comprende testo, destinatari, ID e azione',async()=>{
-  const s=fixture();s.api={spreadsheets:{values:{get:async()=>({data:{values:[['17/11/2026 10:00','Mario','Testo','IN INVIO','token','abc','RICEVUTO 1234abcd']]}})}}};const row=await s.get('abc');assert.equal(row.text,'Testo');assert.equal(row.to,'Mario');assert.equal(row.action,'RICEVUTO 1234abcd');assert.equal(row.row,2);
+  const s=fixture();s.api={spreadsheets:{values:{get:async()=>({data:{values:[[],['17/11/2026 10:00','Mario','Testo','IN INVIO','token','abc','RICEVUTO 1234abcd']]}})}}};const row=await s.get('abc');assert.equal(row.text,'Testo');assert.equal(row.to,'Mario');assert.equal(row.action,'RICEVUTO 1234abcd');assert.equal(row.row,2);
 });
 test('adattatore Google: legge e valida il sondaggio in colonna H',async()=>{
-  const s=fixture();s.api={spreadsheets:{values:{get:async()=>({data:{values:[['17/11/2026 10:00','Mario','Quale?','IN PROGRAMMA','','id','',JSON.stringify({name:'Quale?',values:['A','B'],selectableCount:2})]]}})}}};const row=await s.get('id');assert.equal(row.poll.selectableCount,2);assert.equal(row.poll.values[1],'B');
+  const s=fixture();s.api={spreadsheets:{values:{get:async()=>({data:{values:[[],['17/11/2026 10:00','Mario','Quale?','IN PROGRAMMA','','id','',JSON.stringify({name:'Quale?',values:['A','B'],selectableCount:2})]]}})}}};const row=await s.get('id');assert.equal(row.poll.selectableCount,2);assert.equal(row.poll.values[1],'B');
 });
 test('adattatore Google: ID duplicati impediscono scritture per ID',async()=>{
   const s=fixture();let writes=0;s.api={spreadsheets:{values:{get:async()=>({data:{values:[['abc'],['abc']]}}),batchUpdate:async()=>writes++}}};await assert.rejects(s.update('abc',{status:'IN INVIO'}),/duplicato/);assert.equal(writes,0);
@@ -145,7 +145,7 @@ test('il riferimento al file sopravvive alla scrittura e alla lettura della riga
   const sheet=fixture(), rows=[];
   sheet.api={spreadsheets:{values:{
     append:async req=>rows.push(req.requestBody.values[0]),
-    get:async()=>({data:{values:rows}})
+    get:async()=>({data:{values:[[],...rows]}})
   }}};
   for (const id of ['file-123','testo']) {
     await sheet.appendMessage({date:'30/12/2026 15:00',to:'Gruppo',text:'programma',id});
@@ -192,10 +192,10 @@ test('verifica mirata legge gli ID e una riga, rileva modifiche, spostamenti e d
   let rows=[row,['data','altro','testo','','','other']],reads=0,full=0;
   sheet.api={spreadsheets:{values:{
     async batchGet(opts){
-      reads++;assert.deepEqual(opts.ranges,['Messaggi!F2:F','Messaggi!A2:H2']);
-      return {data:{valueRanges:[{values:rows.map(r=>[r[5]])},{values:[rows[0]]}]}};
+      reads++;assert.deepEqual(opts.ranges,['Messaggi!F2:F','Messaggi!A2:H2','Messaggi!H1']);
+      return {data:{valueRanges:[{values:rows.map(r=>[r[5]])},{values:[rows[0]]},{}]}};
     },
-    async get(){full++;return {data:{values:rows}}}
+    async get(){full++;return {data:{values:[[],...rows]}}}
   }}};
   assert.equal((await sheet.readClaim('id',2)).note,'token');
   row[3]='SOSPESO';
@@ -216,7 +216,7 @@ test('modifiche alla colonna H invalidano la scrittura in entrambe le direzioni'
   sheet.api={spreadsheets:{
     batchUpdate:async()=>({data:{replies:[{createDeveloperMetadata:{developerMetadata:{metadataId:1}}}]}}),
     values:{
-      get:async({range})=>({data:{values:range.endsWith('F2:F')?[['abc']]:[row]}}),
+      get:async({range})=>({data:{values:range.endsWith('F2:F')?[['abc']]:[[],row]}}),
       batchGetByDataFilter:async()=>({data:{valueRanges:[{valueRange:{values:[row]}}]}}),
       batchUpdateByDataFilter:async()=>{writes++;return {data:{totalUpdatedRows:1}}}
     }
@@ -244,4 +244,69 @@ test('pulizia limitata ai riferimenti Ritmo datati e scaduti del progetto',async
   }};
   assert.equal(await sheet.setIds([{row:2,id:'abc'}]),false);
   assert.deepEqual(removed,[1,9]);
+});
+
+test('H come Note o Appunti conserva il dato originale, senza convertire un sondaggio in testo',async()=>{
+  const sheet=fixture();
+  const row=['x','Mario','Ciao','','','abc','','Appunto personale'];
+  let header=' Note ';
+  sheet.api={spreadsheets:{values:{
+    get:async({range})=>{assert.equal(range,'Messaggi!A1:H');return {data:{values:[[...Array(7),header],row]}}},
+    batchGet:async()=>({data:{valueRanges:[{values:[['abc']]},{values:[row]},{values:[[header]]}]}})
+  }}};
+  const get=async()=>(await sheet.readMessages()).rows[0];
+  const r=await get();
+  assert.equal(r.row,2);assert.equal(r.poll,null);assert.equal(r.pollError,'');
+  assert.equal(r.pollCell,row[7]);
+  header='APPUNTI';
+  assert.equal((await sheet.readClaim('abc',2)).pollError,'');
+  header='Sondaggio JSON';
+  assert.ok((await sheet.readClaim('abc',2)).pollError);
+  for(header of ['', 'Sondaggio JSON', 'Altro'])assert.ok((await get()).pollError);
+  header='Note';
+  row[5]='poll-abc';assert.ok((await get()).pollError);
+  row[5]='abc';
+  for(row[7] of ['{"name":','[1]','{"name":"Ciao","values":["A","B"]}'])assert.ok((await get()).pollError);
+  header='Sondaggio JSON';assert.equal((await get()).poll.name,'Ciao');
+});
+
+test('Gruppi invariati senza scritture, sostituzione unica anche con elenco ridotto o vuoto',async()=>{
+  const s=fixture(),writes=[];
+  let before=[['A','1','ieri'],['B','2','ieri']];
+  s.api={spreadsheets:{values:{
+    async get(){return {data:{values:before}}},
+    async update({requestBody,range}){
+      assert.equal(range,'Gruppi!A2:C');
+      writes.push(requestBody.values);before=requestBody.values.filter(v=>v[0]);
+    }
+  }}};
+  assert.equal(await s.writeGroups([{id:'2',subject:'B'},{id:'1',subject:'A'}],'oggi'),false);
+  assert.equal(writes.length,0);
+  await s.writeGroups([{id:'2',subject:'B'}],'oggi');
+  assert.deepEqual(writes,[[['B','2','oggi'],['','','']]]);
+  await s.writeGroups([],'oggi');
+  assert.deepEqual(writes[1],[['','','']]);
+  assert.equal(await s.writeGroups([],'oggi'),false);
+  assert.equal(writes.length,2);
+});
+
+test('la creazione di un sondaggio non sovrascrive una colonna H già usata',async()=>{
+  for(const values of [[['Appunti'],['privato']],[[0]],[[false]],[[],['nota']]]){
+    const sheet=fixture(),writes=[];
+    sheet.api={spreadsheets:{values:{get:async()=>({data:{values}}),update:async v=>writes.push(v),append:async v=>writes.push(v)}}};
+    await assert.rejects(sheet.appendMessage({date:'x',to:'y',id:'poll-test',poll:{name:'Scelta',values:['A','B']}}),/colonna H/);
+    assert.deepEqual(writes,[]);
+  }
+});
+
+test('la scheda Gruppi resta leggibile se la sostituzione viene rifiutata',async()=>{
+  const sheet=fixture();
+  let cleared=false;
+  sheet.api={spreadsheets:{values:{
+    async get(){return {data:{values:[['Vecchio','1','ieri']]}}},
+    async clear(){cleared=true},
+    async update(){throw Object.assign(Error('rifiutato'),{code:403})}
+  }}};
+  await assert.rejects(sheet.writeGroups([{id:'2',subject:'Nuovo'}],'oggi'),/rifiutato/);
+  assert.equal(cleared,false);
 });

@@ -1,3 +1,4 @@
+import {tabs,timezone} from './sheet-config.mjs';
 import { maxLateMs } from './timing.mjs';
 import { formatLocal } from '../../wa-scheduler/src/util.js';
 import { Scheduler } from '../../wa-scheduler/src/scheduler.js';
@@ -9,6 +10,7 @@ import { withNetlifySession } from './netlify-session.mjs';
 // Scheduler messages can include names, numbers and text. Keep them off provider logs.
 const privateLog = {
   info() {}, warn() {}, error() {},
+  retry(counts) { console.warn('Ritmo invii da riprendere', counts); },
   sheetWrite(stage, status) { console.warn('Ritmo: scrittura foglio', stage, status); },
 };
 
@@ -16,8 +18,8 @@ export async function runSheetTick({ eligible, env, blobs, journal, key, bufferJ
   if (!env.SHEET_ID || !env.GOOGLE_SERVICE_ACCOUNT_JSON) throw new Error('Configurazione Fogli incompleta');
   const cfg = {
     sheetId: env.SHEET_ID,
-    tabs: { messages: 'Messaggi', contacts: 'Rubrica', groups: 'Gruppi' },
-    timezone: 'Europe/Rome', defaultCountryCode: '39', maxLateMs,
+    tabs,
+    timezone, defaultCountryCode: '39', maxLateMs,
     delayMinMs: 3000, delayMaxMs: 8000, dryRun: env.DRY_RUN !== 'false',
     eligible, reportClaimFailures: true,
   };

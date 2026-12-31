@@ -1,3 +1,4 @@
+import {timezone} from './sheet-config.mjs';
 import {retiredProbe} from '../../wa-scheduler/src/message-id.js';
 import { haltedStatus, wrongFile, parseSheetDate, splitRecipients } from '../../wa-scheduler/src/util.js';
 import { isLiveId } from '../../wa-scheduler/src/message-id.js';
@@ -35,7 +36,7 @@ export function needsWork(values,now=Date.now(),dryRun) {
     if(haltedStatus(status))
       return !!id && String(v[4]||'').startsWith('in corso · '+(dryRun?'prova':'live')+' · ');
     if(status && status!=='DA INVIARE') return false;
-    const date=parseSheetDate(v[0],'Europe/Rome');
+    const date=parseSheetDate(v[0],timezone);
     // A future manual live row only needs an alarm. Assign its ID when it becomes due.
     const warned=String(v[4]??'').startsWith('⚠ ');
     if(!id) {

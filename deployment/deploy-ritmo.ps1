@@ -7,7 +7,7 @@ if (!$Production) { throw 'Anteprime remote disabilitate. Eseguire i test locali
 $node=(Get-Command node.exe -ErrorAction Stop).Source
 $cli=(Get-Command netlify.cmd -ErrorAction Stop).Source
 $Target=if ($Target -eq 'Panel') {'Panel'} else {'Engine'}
-$siteId='0046ce11-e178-4ec1-9e7e-27b66da28b72'
+$siteId=(Get-Content -LiteralPath (Join-Path $project 'targets.json') -Raw | ConvertFrom-Json).panelId
 $entered=$false
 try {
   # Run checks before the CLI can start a billable deployment.

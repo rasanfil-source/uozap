@@ -1,6 +1,12 @@
+import {messagesRange} from './sheet-config.mjs';
 import { createSign } from 'node:crypto';
+import {pollValue} from '../../wa-scheduler/src/poll.js';
 let cached;
-export async function sheetValues(env, range='Messaggi!A2:H',deadline) {
+export function messageRows(values) {
+  const [header=[], ...rows]=values;
+  return rows.map(v=>v.length<8 ? v : [...v.slice(0,7),pollValue(header[7],v[7],v[5])]);
+}
+export async function sheetValues(env, range=messagesRange,deadline) {
   const signal=()=>deadline ? AbortSignal.any([deadline,AbortSignal.timeout(8000)]) : AbortSignal.timeout(8000);
   // A single read per check, without loading Baileys or the full Google SDK.
   const now=Date.now();
@@ -18,5 +24,6 @@ export async function sheetValues(env, range='Messaggi!A2:H',deadline) {
   const url=`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(env.SHEET_ID)}/values/${encodeURIComponent(range)}?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=SERIAL_NUMBER`;
   const r=await fetch(url,{headers:{authorization:'Bearer '+cached.token},signal:signal()});
   if(!r.ok) { if(r.status===401) cached=undefined; throw new Error('Lettura Foglio non riuscita'); }
-  return (await r.json()).values || [];
+  const values=(await r.json()).values || [];
+  return range===messagesRange ? messageRows(values) : values;
 }

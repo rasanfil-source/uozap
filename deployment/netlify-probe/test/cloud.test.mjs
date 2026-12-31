@@ -53,3 +53,15 @@ test('timer: niente lavoro per righe concluse/future; recupera invii interrotti 
   assert.equal(needsWork([[...row.slice(0,3),'DA VERIFICARE','','id','RICEVUTO 1234abcd']],now),true);
   assert.equal(needsWork([['','','','','','','']],now),false);
 });
+
+test('nessun blocco permanente senza una durata valida, blocco malformato conservato',async()=>{
+  const blobs=memory();
+  for(const leaseMs of [undefined,NaN,'1200000',Infinity,Number.MAX_SAFE_INTEGER]){
+    await assert.rejects(withNetlifySession({...options(blobs),leaseMs},()=>assert.fail()),/Unsafe/);
+    assert.equal(await blobs.get('locks/ritmo'),null);
+  }
+  const old=JSON.stringify({expiresAt:'1'});
+  await blobs.set('locks/ritmo',old);
+  await assert.rejects(withNetlifySession(options(blobs),()=>assert.fail()),{code:'SESSION_BUSY'});
+  assert.equal(await blobs.get('locks/ritmo'),old);
+});

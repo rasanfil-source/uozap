@@ -197,3 +197,36 @@ test('il worker locale cambia identità e svuota la cache dei gruppi al cambio a
   assert.equal((await f.wa.listGroups())[0].id,'b@g.us');
   await f.wa.close();
 });
+
+test('gruppo noto oltre dieci minuti, ricerca mancante, rinomina e omonimo',async t=>{
+  const f=adapter();await f.wa.connect();t.after(()=>f.wa.close());
+  const sock=f.sockets[0];
+  sock.user={id:'a@s.whatsapp.net'};
+  await f.update({connection:'open'});
+  let groups=[{id:'one@g.us',subject:'Test'}],reads=0;
+  sock.groupFetchAllParticipating=async()=>{reads++;sock.ev.emit('groups.update',groups);return groups};
+  await f.wa.findGroups('Test');
+  f.setTime(602000);
+  assert.equal((await f.wa.findGroups('test')).length,1);assert.equal(reads,1);
+  await f.wa.findGroups('assente');await f.wa.findGroups('assente');assert.equal(reads,2);
+  groups.push({id:'two@g.us',subject:'TEST'});
+  sock.ev.emit('groups.upsert',groups);
+  assert.equal((await f.wa.findGroups('Test')).length,2);
+  groups[0]={id:'one@g.us',subject:'Nuovo'};sock.ev.emit('groups.update',[groups[0]]);
+  assert.equal((await f.wa.findGroups('Nuovo'))[0].id,'one@g.us');
+  f.setTime(87003000);await f.wa.findGroups('Nuovo');assert.equal(reads,5);
+});
+
+test('il riepilogo locale misura il registro senza dati personali né modifiche',async()=>{
+  const {spawnSync}=await import('node:child_process');
+  const dir=temp(), name=path.join(dir,'state.json');
+  const raw=JSON.stringify({'privato':{inflight:'numero'},'segreto':{reservation:{}}});
+  fs.writeFileSync(name,raw);
+  const {fileURLToPath}=await import('node:url');
+  const result=spawnSync(process.execPath,[fileURLToPath(new URL('../scripts/archive-stats.mjs',import.meta.url))],{encoding:'utf8',env:{...process.env,DATA_DIR:dir}});
+  assert.equal(result.status,0);
+  assert.doesNotMatch(result.stdout,/numero|privato|segreto/);
+  const [live,sim]=result.stdout.trim().split('\n').map(line=>JSON.parse(line));
+  assert.deepEqual(live,{file:'state.json',records:2,bytes:Buffer.byteLength(raw),uncertain:1,resumable:1});
+  assert.equal(sim.missing,true);assert.equal(fs.readFileSync(name,'utf8'),raw);
+});

@@ -35,6 +35,10 @@ Il programma crea le schede `Messaggi`, `Rubrica`, `Gruppi` se mancano. Le colon
 | G | Azione per decidere su un esito incerto |
 | H | Sondaggio JSON, riservata al programma. L’intestazione può essere aggiunta al primo sondaggio. Lasciala vuota per i testi |
 
+**Fogli preesistenti.** Per le annotazioni in H sono riconosciute le intestazioni `Note` e `Appunti`, anche in minuscolo. Restano esclusi gli ID `poll-` e i contenuti che potrebbero rappresentare un sondaggio, inclusi frammenti con parentesi graffe, quadre o virgolette doppie. I dati originali restano nel foglio. Per usare i sondaggi sposta gli appunti in una colonna libera da I in poi e libera H, intestazione compresa. Non rinominare la colonna di un sondaggio attivo. Con H1 vuota e dati presenti, i contenuti devono essere sondaggi validi.
+
+Un errore temporaneo in fase di ricerca o un invio sicuramente non partito può lasciare la riga in `DA INVIARE`. L'esito indica le posizioni dei destinatari in B, contando da 1 e ignorando le voci vuote. Un esito incerto richiede sempre una verifica della chat.
+
 Per 5–6 messaggi allo stesso gruppo inserisci altrettante righe con la stessa data/ora: partono nell'ordine delle righe, con una pausa configurata di 3–8 secondi fra gli invii. Le richieste di rete possono aggiungere tempo. Il controllo ogni 30 secondi significa che la precisione non è al secondo.
 
 In B «Me stesso» indica l’account collegato e prevale sulla Rubrica. Puoi anche scrivere un nome della Rubrica, un numero con `+` o `00`, il nome esatto di un gruppo o un JID esplicito. Con più destinatari ognuno riceve un invio separato. Gli alias che risolvono allo stesso JID vengono deduplicati. Un messaggio a un gruppo è un invio al gruppo, non un invio per membro.
@@ -153,7 +157,7 @@ Con `.env` e le credenziali già pronte, in un altro terminale:
 npm run dashboard
 ```
 
-Apri http://127.0.0.1:3000 e inserisci il codice di accesso mostrato nel terminale. È conservato privatamente in `data/dashboard-token`; la pagina lo mantiene solo nella sessione del browser. L'interfaccia crea righe e registra decisioni, ma non invia direttamente: **serve il worker attivo**. La modalità reale si modifica esclusivamente in `.env` e richiede il riavvio del worker.
+Apri http://127.0.0.1:3000 e inserisci il codice conservato nel file privato `dashboard-token` di `DATA_DIR` (di norma `data/dashboard-token`, con l'installatore Linux `/var/lib/ritmo/dashboard-token`). Aprilo come utente autorizzato in una sessione privata. La dashboard non stampa più il codice all'avvio. Se una versione precedente lo ha scritto nei log, ferma la sola dashboard, sposta il vecchio file in un percorso protetto e riavvia la dashboard aggiornata per generare il nuovo codice. Verifica l'accesso con il nuovo codice. Chiudi le vecchie schede. La pagina lo mantiene solo nella sessione del browser. L'interfaccia crea righe e registra decisioni, ma non invia direttamente: **serve il worker attivo**. La modalità reale si modifica esclusivamente in `.env` e richiede il riavvio del worker.
 
 La dashboard ascolta **soltanto su 127.0.0.1**, verifica Host, Origin e token; non serve un dominio o una porta pubblica. Per usarla dal tuo computer verso una VM:
 
@@ -218,3 +222,9 @@ test/                 test del worker, adattatori e API dashboard
 ritmo-demo.html       anteprima autonoma con dati fittizi
 TEST_REPORT.md        cosa è stato verificato e cosa richiede il tuo account
 ```
+
+## Gruppi e registri nella 3.3.5
+
+Nella stessa connessione il worker locale riusa i nomi già trovati per un massimo di 24 ore. Se un nome manca, il controllo anticipato può avvenire dopo 10 minuti. Riconnessioni e notifiche di modifica richiedono una nuova verifica. In presenza di omonimi usa l'ID del gruppo. La data in Gruppi indica l'ultima riscrittura dell'elenco.
+
+Dalla cartella del worker, esegui `node --env-file=.env scripts/archive-stats.mjs` con la configurazione dell'installazione da esaminare. Su server usa il percorso del file ambiente effettivo. Il comando legge soltanto i registri locali reale e di prova e mostra dimensione in byte, numero di righe, esiti incerti e riprese pendenti. Confronta le misure nel tempo. Il registro conserva l'intero storico e continua a essere scritto integralmente a ogni aggiornamento per mantenere la procedura di ripristino esistente. Non eliminare le righe concluse per liberare spazio.

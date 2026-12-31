@@ -1,3 +1,4 @@
+import {tabs,timezone,contactsRange} from '../sheet-config.mjs';
 import {refreshAlarm} from '../alarm.mjs';
 import {safetyMinutes} from '../timing.mjs';
 import {config as clockConfig} from './clock.mjs';
@@ -16,7 +17,6 @@ import { retiredProbe, messageId } from '../../../wa-scheduler/src/message-id.js
 import { saveList } from '../save-list.mjs';
 async function googleSheet(){
   const {GoogleSheet}=await import('../../../wa-scheduler/src/sheet.js');
-  const tabs={messages:'Messaggi',contacts:'Rubrica',groups:'Gruppi'};
   const log={info(){},warn(){},sheetWrite(stage,status){console.warn('Ritmo: scrittura foglio',stage,status)}};
   return new GoogleSheet({sheetId:process.env.SHEET_ID,tabs},log,
     {credentialsJson:process.env.GOOGLE_SERVICE_ACCOUNT_JSON,sheetsOnly:true});
@@ -37,7 +37,7 @@ export function queueInfo(rows) {
       (String(v[3]||'').trim().toUpperCase()==='DA VERIFICARE' && hasDecision(v[6]))));
   const now=Date.now();
   const due=pending.filter(v=>{
-    const time=parseSheetDate(v[0],'Europe/Rome');
+    const time=parseSheetDate(v[0],timezone);
     return time!==null && time<=now;
   }).length;
   const manual=pending.filter(v=>!String(v[5]??'').trim()).length;
@@ -94,7 +94,7 @@ export default async function(request,context) {
     if(request.method!=='POST') return new Response(null,{status:405,headers});
     const data=JSON.parse(raw);
     if(data.action==='directory'){
-      const rows=await sheetValues(process.env,'Rubrica!A2:B');
+      const rows=await sheetValues(process.env,contactsRange);
       const labels=new Map();
       for(const [name,value] of rows){
         const label=String(name??'').trim(), key=norm(label), address=String(value??'').trim();
@@ -137,7 +137,7 @@ export default async function(request,context) {
         throw Object.assign(new ListError('Lista cambiata. Riapri la composizione e controlla i destinatari.'),{code:'LIST_CHANGED'});
       const to = data.list && Object.hasOwn(lists, data.list) ? lists[data.list].join('; ')
         : !data.list && typeof data.to === 'string' ? data.to.trim() : '';
-      if(typeof data.date!=='string'||!(parseSheetDate(data.date,'Europe/Rome')>Date.now()) || !to || to.length>12000
+      if(typeof data.date!=='string'||!(parseSheetDate(data.date,timezone)>Date.now()) || !to || to.length>12000
         || typeof data.text!=='string' || (!data.text.trim() && !data.attachment) || data.text.length>4000) return new Response(null,{status:400,headers});
       let file;
       if (data.attachment) {
@@ -172,7 +172,9 @@ export default async function(request,context) {
           const released=await db.setJSON(key,{...draft,phase:'rejected'},{onlyIfMatch:current.etag});
           return released.modified;
         };
-        let claim=await db.setJSON(key,file?{...draft,phase:'upload'}:draft,{onlyIfNew:true});
+        const initial=file?{...draft,phase:'upload'}:draft;
+        let claim=await db.setJSON(key,initial,{onlyIfNew:true});
+        if(claim.modified)console.info('Ritmo archivio',{draftsAdded:1,initialBytes:Buffer.byteLength(JSON.stringify(initial))});
         if(file || !claim.modified){
           // Only pre-append or definitively rejected writes may be reclaimed.
           // An old claim, a lost append response or a CAS conflict must never authorize a second append.
@@ -208,8 +210,10 @@ export default async function(request,context) {
       if (!reconciled) {
         try { await sheet.appendMessage({date:data.date,to,text:poll?.name ?? data.text,id,poll}); }
         catch(error){
-          if(error.notAppended && releaseRejected){
-            if(!await releaseRejected())throw error;
+          if(error.notAppended){
+            if(releaseRejected && !await releaseRejected())throw error;
+            if(error.code==='POLL_COLUMN_OCCUPIED')
+              return Response.json({code:error.code,error:'Sondaggio non salvato. Controlla la colonna H e sposta gli appunti prima di riprovare.'},{status:409,headers});
             return Response.json({code:'NOT_APPENDED'},{status:409,headers});
           }
           throw error;

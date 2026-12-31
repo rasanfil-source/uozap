@@ -8,6 +8,23 @@ const transientLookup = e => ['ETIMEDOUT','ECONNRESET','EAI_AGAIN','ENETUNREACH'
   || e.name === 'TimeoutError' || [408,428,429,500,502,503,504].includes(e.output?.statusCode ?? e.response?.status ?? e.status ?? e.code)
   || ['ETIMEDOUT','ECONNRESET','EAI_AGAIN','ENETUNREACH'].includes(e.cause?.code)
   || /\b(?:timed? out|timeout)\b/i.test(e.message);
+// Only fixed categories leave the worker. Classification never grants a retry.
+const retryReasons = {
+  RUBRICA:'Rubrica non disponibile', OFFLINE:'WhatsApp scollegato',
+  TIMEOUT:'tempo di attesa esaurito', QUOTA:'limite di richieste',
+  RETE:'connessione interrotta', RICERCA:'verifica del destinatario non riuscita',
+  TRASPORTO:'invio non avviato', SERVIZIO:'servizio temporaneamente non disponibile',
+};
+function retryReason(error, fallback) {
+  const code=error?.output?.statusCode ?? error?.response?.status ?? error?.status ?? error?.code ?? error?.cause?.code;
+  if (code==='CONTACTS_UNAVAILABLE') return 'RUBRICA';
+  if (code===429) return 'QUOTA';
+  if ([500,502,503].includes(code)) return 'SERVIZIO';
+  if (['ETIMEDOUT',408,504].includes(code) || error?.name==='TimeoutError' || /timed? out|timeout/i.test(error?.message)) return 'TIMEOUT';
+  if (code===428 || error?.retryConnection || /WhatsApp (non collegato|scollegato)/.test(error?.message)) return 'OFFLINE';
+  if (['ECONNRESET','EAI_AGAIN','ENETUNREACH'].includes(code)) return 'RETE';
+  return fallback;
+}
 const bareNumber = label => looksLikePhone(label) && !numericName(label) && !/^(?:\+|00)/.test(label);
 const directRecipient = label => (looksLikePhone(label) && !numericName(label)) || /@(g\.us|s\.whatsapp\.net|lid)$/.test(label);
 const PENDING = new Set(['', 'DA INVIARE']);
@@ -352,6 +369,7 @@ export class Scheduler {
       return false;
     }
     const failed = Object.create(null);
+    const reasons = new Map();
     let attachment;
     if (r.id.startsWith('file-') && !this.cfg.dryRun) {
       if (!this.wa.loadAttachment) {
@@ -363,6 +381,7 @@ export class Scheduler {
       } catch (error) {
         if (error.fatal) throw error;
         if (transientLookup(error)) {
+          this.log.retry?.({ALLEGATO:1});
           await this.#finish(r, 'DA INVIARE', 'Recupero allegato temporaneamente non disponibile. Riprovo entro il limite di ritardo.');
           return;
         }
@@ -385,6 +404,7 @@ export class Scheduler {
       try {
         if (!this.wa.isReady() && !(await this.wa.waitReady(30_000))) {
           retryLookup = true;
+          reasons.set(rec,'OFFLINE');
           break; // Avoid waiting 30 seconds for every remaining recipient while offline.
         }
         jid = await this.#resolve(rec);
@@ -395,6 +415,7 @@ export class Scheduler {
       } catch (e) {
         if (e.fatal) throw e;
         if (e.definitelyNotSent || transientLookup(e)) retryLookup = true;
+        reasons.set(rec,retryReason(e,'RICERCA'));
         failed[rec] = e.message;
         continue;
       }
@@ -449,6 +470,7 @@ export class Scheduler {
         if (e.definitelyNotSent === true) {
           retrySafe = true;
           if (e.retryConnection === true) retryLookup = true;
+          reasons.set(rec,retryReason(e,'TRASPORTO'));
           failed[rec] = e.message;
           await this.state.set(r.id, { reservation, inflight: null, inflightJid: null, decisionCode: null });
         } else {
@@ -469,7 +491,18 @@ export class Scheduler {
     if (retryLookup || (retrySafe && this.cfg.eligible)) {
       // Only a confirmed non-delivery can enter the automatic retry queue.
       // Keep the journal of delivered recipients and the original deadline.
-      await this.#finish(r, 'DA INVIARE', this.cfg.eligible ? 'Invio non riuscito · verifica i tentativi nel pannello Ritmo' : 'Invio non avviato per i mancanti. Nuova verifica al prossimo ciclo.');
+      const grouped=new Map();
+      r.recipients.forEach((rec,index)=>{
+        if (sent[rec]) return;
+        const reason=reasons.get(rec) || 'NON_TENTATO';
+        if (!grouped.has(reason)) grouped.set(reason,[]);
+        grouped.get(reason).push(index+1);
+      });
+      this.log.retry?.(Object.fromEntries([...grouped].map(([key,positions])=>[key,positions.length])));
+      const details=[...grouped].map(([key,positions])=>
+        positions.join(', ')+' — '+(retryReasons[key] || 'non tentato')).join(' · ');
+      const next=this.cfg.eligible ? 'Verifica i tentativi nel pannello Ritmo.' : 'Nuova verifica al prossimo ciclo.';
+      await this.#finish(r, 'DA INVIARE', 'Mancanti per posizione in elenco: '+details+'. '+next);
       return;
     }
     const missing = r.recipients.filter(x => !sent[x]);
@@ -521,7 +554,7 @@ export class Scheduler {
     if (norm(label) === 'me stesso' && this.wa.selfJid) return this.wa.selfJid();
     const direct = directRecipient(label);
     if ((!direct || bareNumber(label)) && !this.rubrica)
-      throw Object.assign(Error('Rubrica non disponibile'), {definitelyNotSent:true});
+      throw Object.assign(Error('Rubrica non disponibile'), {definitelyNotSent:true,code:'CONTACTS_UNAVAILABLE'});
     if (bareNumber(label) && this.rubrica.has(norm(label)))
       throw Error('Nome numerico ambiguo in Rubrica. Rinominalo o specifica il numero internazionale con +.');
     if (!direct && this.rubrica.get(norm(label)) === null) throw new Error('Nome ambiguo in Rubrica. Distingui le voci prima di riprovare.');

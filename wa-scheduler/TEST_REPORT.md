@@ -2,7 +2,30 @@
 
 ## Collaudo ripetibile senza pubblicare
 
-Linux, Node 22.24.0 e Chromium. Su questa revisione sono passati 146 test del worker e 130 test cloud, senza salti. La verifica Playwright è separata dai 276 test Node.
+Linux, Node 22.24.0 e Chromium. Su questa revisione sono passati 155 test del worker e 133 test cloud, senza salti. La verifica Playwright è separata dai 288 test Node.
+
+### Fase 23 · Sicurezza e integrità
+
+Tre prove iniziali fallivano sulla 3.3.4. Sulla 3.3.5 la dashboard avviata due volte con dati fittizi non scrive più il codice in uscita. Le note semplici con H1 uguale a Note o Appunti rimangono nel foglio e fuori dai dati esposti dalle interfacce. Un sondaggio incoerente viene fermato. Una colonna già occupata impedisce la creazione di un nuovo sondaggio senza sovrascritture. Due richieste con la stessa chiave ricevono entrambe la diagnosi corretta. L'intestazione e la riga sono lette insieme anche prima del trasporto.
+
+Il timeout nella ricerca del secondo destinatario conserva posizione e causa nel registro e nel foglio. Al ciclo successivo parte solo il destinatario mancante. Il log aggregato non contiene testo, nome o eccezione originale. Gli esiti incerti restano da verificare.
+
+### Fase 24 · Gruppi e archivi
+
+Con una connessione locale simulata il nome già trovato non causa un nuovo download dopo dieci minuti. Verificati anche la ricerca senza risultati, la scadenza giornaliera, gli omonimi e la rinomina. La risoluzione per nome dipende dalla ricezione delle notifiche WhatsApp. Per gruppi sensibili preferire l'ID esplicito.
+
+| Scheda Gruppi simulata | Prima | Con la 3.3.5 |
+|---|---|---|
+| Elenco invariato e non vuoto | 2 scritture | 1 lettura, 0 scritture |
+| Elenco ridotto ma non vuoto | 2 scritture | 1 lettura, 1 scrittura |
+
+L'aggiornamento rifiutato non è preceduto da uno svuotamento. La prova sugli allegati conta una creazione in due richieste identiche. Le ritrasmissioni delle bozze non vengono conteggiate come nuove creazioni.
+
+Con record sintetici uniformi e il formato corrente, il registro locale occupava 176 byte per una riga, 17.402 per 100 e 174.002 per 1.000. I record reali variano con i destinatari e la cronologia. Conservata la riscrittura atomica integrale. Restano da misurare gli archivi reali e i consumi effettivi. Nessuna cancellazione automatica.
+
+### Fase 25 · Consolidamento
+
+Verificati il rifiuto dei blocchi di sessione privi di durata valida, la conservazione dei blocchi precedenti non riconosciuti, la configurazione delle destinazioni e la preparazione temporanea di Engine e Panel. GAS e il controllo ordinario ogni 30 minuti rimangono invariati. Verificate sintassi Bash, JavaScript e anteprima. I 155 test del worker sono passati anche ricostruendo i file copiati dall'installatore con le dipendenze già presenti. Questa ripetizione è esclusa dal totale. PowerShell, installazione completa e servizi reali rimangono da provare.
 
 ### Fase 20 · Esiti e destinatari
 
@@ -64,9 +87,12 @@ La PWA conserva nella scheda una chiave e l’impronta dell’ultima bozza in at
 
 ### Verifiche ancora aperte prima dell’uso reale
 
+- [ ] Se la dashboard locale ha già stampato il codice nei log, sostituirlo durante l'aggiornamento come indicato nella guida. Verificare che il precedente venga rifiutato. Nessun codice operativo è stato modificato in questo collaudo.
+- [ ] Controllare H1 e gli appunti preesistenti, provare gruppi rinominati o omonimi, verificare gli avvisi GAS e il controllo ogni mezz'ora. Prima di attivare il motore verificare la destinazione effettiva del pannello e del motore.
+
 - [ ] Dopo il ripristino dei crediti e solo con autorizzazione, usare destinatari di prova controllati per messaggio diretto, gruppo, allegato e sondaggio. Verificare che ogni ID abbia una conferma positiva, una sola copia nella chat e un esito coerente nel registro e sul foglio.
 - [ ] Se manca una conferma attesa, fermare il collaudo e controllare la chat. Non autorizzare il reinvio sulla sola base del timeout. Verificare anche la ricezione dopo la chiusura del socket cloud.
-- [ ] Verificare in ambiente autorizzato la concorrenza degli allegati e le letture mirate di Fogli. Nessun servizio reale è stato usato per il collaudo delle fasi 14–22.
+- [ ] Verificare in ambiente autorizzato la concorrenza degli allegati e le letture mirate di Fogli. Nessun servizio reale è stato usato per il collaudo delle fasi 14–25.
 
 ### Fase 11 · Ripresa e integrità degli invii
 
@@ -110,7 +136,7 @@ Verificati passaggio gennaio/febbraio e cambi d’ora di marzo e ottobre 2027. P
 
 ### Fase 10 · Candidata per il 24 gennaio 2027
 
-L’identificativo della candidata è lo SHA completo del commit di consolidamento delle fasi 20–22. Annotarlo insieme all’esito dei test. Non usare automaticamente un main successivo. In caso di differenze confrontare le revisioni e ripetere i test sul codice da pubblicare. Nessuna pubblicazione è automatica.
+L’identificativo della candidata è lo SHA completo del commit di consolidamento delle fasi 23–25. Annotarlo insieme all’esito dei test. Non usare automaticamente un main successivo. In caso di differenze confrontare le revisioni e ripetere i test sul codice da pubblicare. Nessuna pubblicazione è automatica.
 
 - [x] Worker, cloud, controllo sintattico, Chromium, configurazioni locali Engine e Panel, audit dipendenze e prova di sessione simulata.
 - [ ] Confrontare SHA, versioni attive e dati sui consumi della settimana di osservazione. Controllare crediti disponibili e quote effettive prima di intervenire.

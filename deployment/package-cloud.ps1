@@ -15,7 +15,7 @@ foreach($file in @('firestore.rules','wa-dashboard.service','wa-scheduler.servic
 $cloud=Join-Path $stage 'deployment/netlify-probe'
 New-Item -ItemType Directory -Force -Path $cloud | Out-Null
 foreach($folder in @('alarm-script','engine-functions','panel-functions','engine-public','public','test')){Copy-Item -LiteralPath (Join-Path $PSScriptRoot "netlify-probe/$folder") -Destination $cloud -Recurse -Force}
-Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'netlify-probe') -File | Where-Object {$_.Extension -in @('.mjs','.toml') -or $_.Name -in @('package.json','package-lock.json','.nvmrc','README.md')} | ForEach-Object {Copy-Item -LiteralPath $_.FullName -Destination $cloud -Force}
+Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'netlify-probe') -File | Where-Object {$_.Extension -in @('.mjs','.toml') -or $_.Name -in @('package.json','package-lock.json','targets.json','.nvmrc','README.md')} | ForEach-Object {Copy-Item -LiteralPath $_.FullName -Destination $cloud -Force}
 $files=Get-ChildItem -LiteralPath $stage -Recurse -File
 $forbidden=$files | Where-Object {$_.Name -eq '.env' -or $_.Name -match 'service.account|your-google-project-.*\.json' -or $_.FullName -match '[\\/]data[\\/]auth[\\/]|[\\/]\.netlify[\\/]'}
 if($forbidden){throw 'Excluded sensitive file found in package'}

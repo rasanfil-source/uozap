@@ -22,7 +22,6 @@ export class UncertainSendError extends Error {
   constructor(message) {
     super(message);
     this.name = 'UncertainSendError';
-    this.uncertain = true;
   }
 }
 
@@ -98,7 +97,12 @@ export class WhatsApp {
     this.pairingRequested = false;
     sock.ev.on('creds.update', () => { Promise.resolve().then(saveCreds).catch(e => this.onFatal?.(`Credenziali non salvabili: ${e.message}`)); });
     sock.ev.on('connection.update', u => { this.#onUpdate(u, sock).catch(e => this.log.error(`Evento di connessione: ${e.message}`)); });
-    sock.ev.on('group-participants.update', update => this.metadata.delete(update.id));
+    sock.ev.on('groups.upsert', () => { if (sock===this.sock) this.groupsCache=null; });
+    sock.ev.on('group-participants.update', update => {
+      if (sock!==this.sock) return;
+      this.metadata.delete(update.id);
+      if (['add','remove'].includes(update.action)) this.groupsCache=null;
+    });
     sock.ev.on('groups.update', updates => {
       if (sock !== this.sock) return;
       for (const update of updates) {
@@ -139,6 +143,8 @@ export class WhatsApp {
         this.metadata.clear();
         if (!account || this.groupsCache?.account !== account) this.groupsCache = null;
       }
+      // A reconnect may have missed a rename or a second group with the same name.
+      this.groupsVerified = false;
       this.account = account;
       this.ready = true;
       this.registered = true;
@@ -241,9 +247,12 @@ export class WhatsApp {
   async listGroups({ force = false } = {}) {
     const c = this.groupsCache;
     const age = this.now() - (c?.fetchedAt ?? 0);
-    if (c && !force && age < GROUPS_TTL_MS) return c.groups;
-    if (c && force && age < GROUPS_MIN_REFRESH_MS) return c.groups;
-    const map = await this.sock.groupFetchAllParticipating();
+    if (c && age >= 0 && age < (force ? GROUPS_MIN_REFRESH_MS : GROUPS_TTL_MS)) return c.groups;
+    const sock=this.sock;
+    if (!sock || !this.ready) throw notSent('WhatsApp scollegato');
+    const map = await sock.groupFetchAllParticipating();
+    if (sock!==this.sock || !this.ready) throw notSent('Connessione cambiata durante la verifica dei gruppi');
+    this.groupsVerified = true;
     for (const g of Object.values(map)) this.metadata.set(g.id, { at: this.now(), data: g });
     const groups = Object.values(map).map((g) => ({ id: g.id, subject: g.subject }));
     this.groupsCache = { account: this.account, fetchedAt: this.now(), groups };
@@ -261,7 +270,10 @@ export class WhatsApp {
   async findGroups(name) {
     const n = norm(name);
     const match = (list) => list.filter((g) => norm(g.subject) === n);
-    return match(await this.listGroups({ force: true }));
+    // Never use a disk snapshot alone to choose a recipient after reconnect.
+    if (!this.groupsVerified) this.groupsCache=null;
+    const found=match(await this.listGroups());
+    return found.length ? found : match(await this.listGroups({force:true}));
   }
 
   async sendText(jid, text) {

@@ -1,3 +1,9 @@
+# 3.3.5 · candidata del 31 dicembre 2026
+
+- Fase 23. Codice della dashboard escluso dai log. Compatibilità con le colonne H esplicitamente destinate ad appunti e rifiuto dei sondaggi su colonne occupate. Diagnosi dei tentativi per posizione del destinatario.
+- Fase 24. Riutilizzo dei gruppi locali, aggiornamento condizionale della scheda e misure sulla crescita degli archivi. Storico, allegati e bozze conservati.
+- Fase 25. Configurazioni condivise per Fogli e destinazioni, blocchi di sessione con durata obbligatoria e controlli locali di rilascio. GAS e verifica ogni mezz'ora invariati.
+
 # 3.3.4 · candidata del 31 dicembre 2026
 
 - Fase 20. Controllo della riga prima di registrare l'esito, gestione della Rubrica indisponibile e conferma manuale dell'ultimo destinatario anche con WhatsApp offline.

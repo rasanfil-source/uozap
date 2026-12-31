@@ -16,7 +16,8 @@ export function cloudWhatsApp(store, publishGroups) {
     socket = runtime.makeWASocket({ version, auth: auth.state, logger: pino({ level: 'silent' }),
       markOnlineOnConnect: false, syncFullHistory: false, shouldSyncHistoryMessage: () => false,
       connectTimeoutMs: 15000, defaultQueryTimeoutMs: 15000 });
-    socket.ev.on('groups.update', () => { directory = undefined; });
+    for (const event of ['groups.update','groups.upsert','group-participants.update'])
+      socket.ev.on(event, () => { directory = undefined; });
     await new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('Connessione WhatsApp scaduta')), 20000);
       socket.ev.on('creds.update', changes => auth.saveCreds(changes).catch(() => {
@@ -71,6 +72,7 @@ export function cloudWhatsApp(store, publishGroups) {
         try { await publishGroups(groups); }
         catch { console.warn('Ritmo: scheda Gruppi non aggiornata'); }
       }
+      if (!directory) throw Object.assign(Error('Elenco gruppi cambiato durante la sincronizzazione'),{definitelyNotSent:true});
       return directory.groups.filter(group => norm(group.subject) === norm(name));
     },
     sendText(jid, text, attachment) {

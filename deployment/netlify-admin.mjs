@@ -1,4 +1,5 @@
 // Local operations only. Never deploy this file or print tokens/environment values.
+import {readFileSync} from 'node:fs';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { join, resolve } from 'node:path';
@@ -11,7 +12,7 @@ const stored = await readStoredAPIToken();
 if (!stored.token) throw new Error('Accesso CLI Netlify mancante');
 export const token = stored.token;
 export const api = new NetlifyAPI(token);
-export const panelId = '0046ce11-e178-4ec1-9e7e-27b66da28b72';
+export const {panelId}=JSON.parse(readFileSync(new URL('./netlify-probe/targets.json',import.meta.url),'utf8'));
 export const accountId = '6b05b4f04aead4aafff92daf';
 export async function envValues(siteId) {
   const entries = await api.getEnvVars({ account_id: accountId, site_id: siteId, context_name: 'production' });

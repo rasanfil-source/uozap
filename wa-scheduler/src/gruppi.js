@@ -39,8 +39,8 @@ for (const g of list) console.log(`${g.subject}\t${g.id}`);
 
 try {
   await sheet.ensureTabs();
-  await sheet.writeGroups(groups, formatLocal(Date.now(), cfg.timezone));
-  log.info(`Scheda "${cfg.tabs.groups}" aggiornata (${groups.length} gruppi).`);
+  const changed=await sheet.writeGroups(groups, formatLocal(Date.now(), cfg.timezone));
+  log.info(`Scheda "${cfg.tabs.groups}" ${changed ? 'aggiornata' : 'invariata'} (${groups.length} gruppi).`);
 } catch (e) {
   log.warn(`Scheda Gruppi non aggiornata: ${e.message}`);
 }

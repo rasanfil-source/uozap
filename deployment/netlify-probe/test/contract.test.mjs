@@ -171,3 +171,14 @@ test('migrazione simulata conserva allegati, liste e richieste senza copiare la 
   await assert.rejects(import('../../migrate-engine.mjs?conflict'),/nessuna sovrascrittura/);
   assert.equal(await to('ritmo-control').get('lists'),'sample');
 });
+
+test('Fogli cloud separa gli appunti dalla coda e protegge le righe sondaggio',async()=>{
+  const {messageRows}=await import('../lite-sheet.mjs');
+  const r=['2026-01-01 10:00','A','test','','','id','','privato'];
+  const header=[...Array(7),'Appunti'];
+  const rows=messageRows([header,r,[...r.slice(0,5),'poll-x','','privato']]);
+  assert.equal(rows.length,2);
+  assert.equal(rows[0][7],'');
+  assert.throws(()=>JSON.parse(rows[1][7]));
+  assert.doesNotMatch(JSON.stringify(rows),/privato/);
+});

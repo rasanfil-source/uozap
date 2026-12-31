@@ -36,6 +36,7 @@ function spreadsheet(t,rows,fail,writes){
     const reply=data=>({data:structuredClone(data)});
     const lookup=filter=>refs.get(filter.developerMetadataLookup.metadataId);
     switch(route){
+      case '/values/Messaggi!H1:H':return reply({values:[['Note'],['appunto privato']]});
       case '/values/Messaggi!A:G:append':
         if(fail.refuse)throw Object.assign(Error('refused'),{response:{status:403}});
         if(fail.unknown)throw Error('offline');
@@ -46,9 +47,9 @@ function spreadsheet(t,rows,fail,writes){
         const [ids,target]=opts.params.ranges;
         assert.equal(ids,'Messaggi!F2:F');
         const index=Number(/^Messaggi!A(\d+):H\1$/.exec(target)[1])-2;
-        return reply({valueRanges:[{values:rows.map(r=>[r[5]])},{values:rows[index]?[rows[index]]:[]}]});
+        return reply({valueRanges:[{values:rows.map(r=>[r[5]])},{values:rows[index]?[rows[index]]:[]},{}]});
       }
-      case '/values/Messaggi!A2:H':return reply({values:rows});
+      case '/values/Messaggi!A1:H':return reply({values:[[],...rows]});
       case '/values/Messaggi!F2:F':return reply({values:rows.map(r=>[r[5]])});
       case '/values/Rubrica!A2:B':return reply({});
       case '':return reply({sheets:[{properties:{title:'Messaggi',sheetId:0}}]});
@@ -156,7 +157,7 @@ test('PWA → pannello → sveglia GAS → coda → Fogli → WhatsApp simulato 
     }
     if(url==='https://oauth2.googleapis.com/token')return Response.json({access_token:'test',expires_in:3600});
     if(String(url).startsWith('https://sheets.googleapis.com/v4/spreadsheets/mock/values/'))
-      return Response.json({values:rows});
+      return Response.json({values:[[],...rows]});
     if(url===env.RITMO_ALARM_URL && fail.timeout){
       fail.latePost=opt.body;
       opt.signal.throwIfAborted();
@@ -221,6 +222,19 @@ test('PWA → pannello → sveglia GAS → coda → Fogli → WhatsApp simulato 
   const view=await request();
   assert.ok(view.settingsVersion);
   await assert.rejects(request({action:'add',date:'2026-12-30 07:46',text:'vecchio',to:'Me stesso',settingsVersion:'old'}),/conflict/);
+  const survey={action:'add',date:'2026-12-30 07:46',to:'Me stesso',text:'Quando?',poll:{values:['A','B']}};
+  for(let i=0;i<2;i++){
+    const response=await panel(new Request(origin,{method:'POST',headers:{origin,'content-type':'application/json'},
+      body:JSON.stringify({...survey,requestId:'00000000-0000-4000-8000-000000000022'})}));
+    assert.equal(response.status,409);
+    const failure=await response.json();
+    assert.equal(failure.code,'POLL_COLUMN_OCCUPIED');
+    assert.match(failure.error,/colonna H/);
+    assert.doesNotMatch(failure.error,/appunto privato/);
+  }
+  assert.equal(rows.length,0);
+  const archive=[];
+  const log=t.mock.method(console,'info',(tag,metrics)=>{if(tag==='Ritmo archivio')archive.push(metrics)});
   fail.unknown=true;
   await assert.rejects(send('07:46','incerto'),/unavailable/);
   fail.unknown=false;
@@ -239,6 +253,9 @@ test('PWA → pannello → sveglia GAS → coda → Fogli → WhatsApp simulato 
   const confirmed=await panel(lastPost.clone());
   assert.equal(confirmed.status,200);
   assert.equal((await confirmed.json()).reconciled,true);
+  log.mock.restore();
+  assert.equal(archive.length,2);
+  assert.ok(archive.every(entry=>entry.draftsAdded===1 && entry.initialBytes>0 && Object.keys(entry).length===2));
   assert.equal(rows.length,1);
   const changed=await lastPost.clone().json();
   changed.text='testo differente';

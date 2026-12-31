@@ -1,3 +1,4 @@
+import {timezone} from './sheet-config.mjs';
 import {retiredProbe} from '../../wa-scheduler/src/message-id.js';
 import {parseSheetDate} from '../../wa-scheduler/src/util.js';
 import {randomUUID,createHash} from 'node:crypto';
@@ -78,7 +79,7 @@ export function plan(rows,cfg,s,now=Date.now()){
     if(foreign || (cfg.dryRun && isLiveId(id)))return;
     if(!pending.has(v)){
       if(id!==retiredProbe && ['', 'DA INVIARE'].includes(status)){
-        const when=parseSheetDate(v[0],'Europe/Rome');
+        const when=parseSheetDate(v[0],timezone);
         if(when>now)wake(when);
       }
       return;

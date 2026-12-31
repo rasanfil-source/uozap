@@ -40,3 +40,16 @@ test('un allegato esistente deve corrispondere in contenuto, tipo e nome',async(
     await assert.rejects(files.ensure('a',{...source,...delta}));
   assert.equal((await files.load('a')).buffer.toString(),'abc');
 });
+
+test('conteggio archivio senza identificativi, una sola creazione su due richieste',async t=>{
+  const logs=[];
+  t.mock.method(console,'info',(...args)=>logs.push(args));
+  let value;
+  const files=attachmentStore({
+    async set(_,data){if(value)return {modified:false};value=data;return {modified:true}},
+    async get(){return value}
+  },randomBytes(32));
+  const source={name:'privato.pdf',type:'application/pdf',base64:'YWJj'};
+  await files.ensure('identificativo',source);await files.ensure('identificativo',source);
+  assert.deepEqual(logs,[['Ritmo archivio',{attachmentsAdded:1,encryptedBytes:Buffer.byteLength(value)}]]);
+});

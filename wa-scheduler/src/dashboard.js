@@ -109,7 +109,8 @@ export async function createDashboard({ cfg = loadConfig(), demo = false, sheet:
         const contacts = demo ? [ ['Mario', 'Persona'], ['Anna', 'Persona'], ['Luca', 'Persona'], ['Laura', 'Persona'], ['Giulia', 'Persona'], ['Gruppo volontari', 'Gruppo'], ['Equipe organizzativa', 'Gruppo'] ] : [...await sheet.readRubrica({display:true})].filter(([name,value])=>value && safeContactName(name)).map(([name, value]) => [name, /@g\.us$/.test(value) || !/^[+\d]/.test(value) ? 'Gruppo o alias' : 'Persona']);
         const enriched = rows.filter(r => r.to || r.text || r.date).map(r => {
           const s = stateFor(r.id, st);
-          return { ...r, simulation: isSimulationId(r.id), status: r.status.trim().toUpperCase(), when: parseSheetDate(r.date, cfg.timezone), delivered: Object.keys(s?.sent || {}), uncertain: s?.inflight || null, decisionCode: s?.inflightJid ? s.decisionCode || null : null };
+          const {pollCell, ...visible}=r;
+          return { ...visible, simulation: isSimulationId(r.id), status: r.status.trim().toUpperCase(), when: parseSheetDate(r.date, cfg.timezone), delivered: Object.keys(s?.sent || {}), uncertain: s?.inflight || null, decisionCode: s?.inflightJid ? s.decisionCode || null : null };
         });
         json(res, 200, { demo, dryRun: cfg.dryRun, timezone: cfg.timezone, stopping: Boolean(runtime.stopping), ready: demo ? false : !runtime.stopping && runtime.ready && Date.now() - runtime.updatedAt < 90000,
           lastCompleted:runtime.lastCompleted, workerAlive: !demo && !runtime.stopping && Date.now() - runtime.updatedAt < 90000, rows: enriched, contacts,
@@ -175,11 +176,11 @@ export async function createDashboard({ cfg = loadConfig(), demo = false, sheet:
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const cfg = loadConfig();
-  createDashboard({ cfg, demo: process.argv.includes('--demo') }).then(({ server, token, demo }) => {
+  createDashboard({ cfg, demo: process.argv.includes('--demo') }).then(({ server, demo }) => {
     server.on('error', error => { console.error(`Dashboard non avviata: ${error.message}`); process.exit(1); });
     server.listen(cfg.uiPort, '127.0.0.1', () => {
       console.log(`Ritmo ${demo ? 'DEMO (dati fittizi, nessun invio)' : 'dashboard privata'}: http://127.0.0.1:${cfg.uiPort}`);
-      if (token) console.log(`Codice di accesso locale: ${token}`);
+      if (!demo) console.log('Per accedere, leggi dashboard-token nella cartella dati privata.');
     });
   }).catch(e => { console.error(e.message); process.exit(1); });
 }

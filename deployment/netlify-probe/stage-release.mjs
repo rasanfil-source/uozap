@@ -15,7 +15,7 @@ try {
     for(const name of names)cpSync(join(from,name),join(to,name),{recursive:true,dereference:true});
   }
   const common=['package.json','package-lock.json','node_modules'];
-  copy(source,project,[...common,'.nvmrc','public','engine-public','panel-functions','engine-functions',
+  copy(source,project,[...common,'targets.json','.nvmrc','public','engine-public','panel-functions','engine-functions',
     ...readdirSync(source).filter(name=>/\.(mjs|toml)$/.test(name))]);
   copy(resolve(source,'../../wa-scheduler'),worker,[...common,'src']);
 } catch (error) {
