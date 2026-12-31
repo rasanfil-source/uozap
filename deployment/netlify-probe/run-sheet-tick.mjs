@@ -19,13 +19,13 @@ export async function runSheetTick({ eligible, env, blobs, journal, key, bufferJ
     tabs: { messages: 'Messaggi', contacts: 'Rubrica', groups: 'Gruppi' },
     timezone: 'Europe/Rome', defaultCountryCode: '39', maxLateMs,
     delayMinMs: 3000, delayMaxMs: 8000, dryRun: env.DRY_RUN !== 'false',
-    eligible, reportClaimFailures: true, 
+    eligible, reportClaimFailures: true,
   };
   const sheet = new GoogleSheet(cfg, privateLog, {
     credentialsJson: env.GOOGLE_SERVICE_ACCOUNT_JSON, sheetsOnly: true,
   });
   return withNetlifySession({ blobs, key, sessionId: 'ritmo', bufferJSON, leaseMs }, async store => {
-    const state = createBlobJournal({ blobs: journal, key, dryRun: cfg.dryRun });
+    const state = createBlobJournal({ blobs: journal, key, dryRun: cfg.dryRun, exclusiveTick:true });
     const wa = cfg.dryRun ? new DryRunWhatsApp(cfg, privateLog) :
       await openWhatsApp(store, groups => sheet.writeGroups(groups, formatLocal(Date.now(), cfg.timezone)));
     if (attachments) wa.loadAttachment = attachments.load;
@@ -36,6 +36,7 @@ export async function runSheetTick({ eligible, env, blobs, journal, key, bufferJ
     } finally {
       clearTimeout(stop);
       console.info('Ritmo Google Fogli', sheet.metrics);
+      console.info('Ritmo registro invii', state.metrics);
       await wa.close();
     }
   });

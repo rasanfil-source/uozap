@@ -71,7 +71,8 @@ export async function request(payload) {
     }
     if(payload?.action==='catalog'){
       if(!Array.isArray(data?.catalog)||data.catalog.some(c=>typeof c.name!=='string'||!Number.isInteger(c.count)||c.count<1||c.count>256||!/^[a-f0-9]{64}$/.test(c.revision)))throw new Error('invalid');
-      return data.catalog;
+      const excluded=Array.isArray(data.excluded)?data.excluded.filter(x=>typeof x==='string'):[];
+      return {items:data.catalog,excluded};
     }
     if(payload) {
       if(data?.ok!==true) throw new Error('unknown');

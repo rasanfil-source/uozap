@@ -15,7 +15,16 @@ export function incidents(rows, state) {
     const status=String(v[3]||'').trim().toUpperCase();
     if((!status || status==='DA INVIARE') && String(v[4]||'').startsWith('⚠ '))
       events.push({id:tag([v[5]||i+2,v[0],v[4]]),row:i+2,status:'RIGA DA CONTROLLARE'});
-    if(terminal.has(status))events.push({id:tag([v[5]||i+2,v[0],status]),row:i+2,status});
+    if(terminal.has(status)){
+      const identity=[v[5]||i+2,v[0],status];
+      if(status==='DA VERIFICARE'){
+        // A second recipient can require a decision without an intervening
+        // change of status visible to GAS. Never transmit the decision code.
+        const code=/RICEVUTO ([a-f0-9]{8}) per confermare SOLO/.exec(String(v[4]??''))?.[1];
+        if(code)identity.push(code);
+      }
+      events.push({id:tag(identity),row:i+2,status});
+    }
   });
   return {events, complete:Array.isArray(rows)};
 }

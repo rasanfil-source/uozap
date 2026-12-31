@@ -1,4 +1,4 @@
-import { formatLocal, looksLikePhone, norm, normalizePhone, parseSheetDate, splitRecipients } from './scheduler-utils.js';
+import { haltedStatus, wrongFile, normalizePoll, formatLocal, looksLikePhone, norm, normalizePhone, parseSheetDate, splitRecipients } from './scheduler-utils.js';
 
 export const zone = 'Europe/Rome';
 const minute = 60000;
@@ -85,7 +85,7 @@ export function messages(rows) {
     const file=String(row[5]||'').startsWith('file-');
     const poll=String(row[5]||'').startsWith('poll-') || !!row[7];
     const action=String(row[6]||'').trim();
-    let inconsistent=/^ALLEGATO:/i.test(action) && (!file || action!=='ALLEGATO:'+row[5]);
+    let inconsistent=wrongFile({id:String(row[5]??'').trim(),action});
     if(poll){
       try{const spec=JSON.parse(row[7]);pollKey(spec);inconsistent=inconsistent || file || spec.name.trim()!==String(text).trim();}
       catch{inconsistent=true;}
@@ -95,7 +95,7 @@ export function messages(rows) {
     const waiting = !status || status==='DA INVIARE' || status==='IN INVIO';
     const simulation = waiting && status!=='IN INVIO' && /^(?:file-|poll-)?[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}-sim$/i.test(String(row[5]||''));
     const invalid = waiting && (!when || !splitRecipients(to).length || (!file && !String(text).trim()) || inconsistent || String(note).startsWith('⚠'));
-    const issue = invalid || (!waiting && !['INVIATO','SIMULATO','SOSPESO','ANNULLATO','CANCELLATO','ELIMINATO'].includes(status));
+    const issue = invalid || (!waiting && !haltedStatus(status) && !['INVIATO','SIMULATO'].includes(status));
     return { id:String(row[5]??''), ...when, to:String(to), text:String(text), file,poll, note:String(note), waiting, issue,
       simulation, status:invalid?'DA CONTROLLARE':simulation?'SIMULAZIONE PROGRAMMATA':status || 'IN PROGRAMMA' };
   });
@@ -105,14 +105,15 @@ export function messages(rows) {
   return {upcoming,history,recent};
 }
 
-function pollKey(value) {
-  const name=typeof value?.name==='string'?value.name.trim():'';
-  const options=Array.isArray(value?.values)?value.values.map(v=>typeof v==='string'?v.trim():''):[];
-  if(!name || name.length>255 || options.length!==2 || options.some(v=>!v || v.length>100) ||
-     options[0].toLocaleLowerCase()===options[1].toLocaleLowerCase())throw Error('Sondaggio non valido');
-  return JSON.stringify([name,...options]);
+const pollKey = value => JSON.stringify(normalizePoll(value));
+function compatibleMode(row,data){
+  if(typeof data.simulation!=='boolean')return true;
+  const id=String(row[5]??'').trim();
+  const match=/^(?:file-|poll-)?[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}(-sim)?$/i.exec(id);
+  return !match || Boolean(match[1])===data.simulation;
 }
 function sameContent(row,data){
+  if(!compatibleMode(row,data))return false;
   const id=String(row[5]??'').trim();
   if(id.startsWith('file-') || data.attachment){
     // Sheets contains a reference only. Distinct files can have identical captions.
@@ -162,9 +163,8 @@ export function serviceStatus(data, upcoming, now=Date.now()){
   const problem=['error','sheet-error'].includes(data.health?.status) && !oldHealth;
   if(oldHealth)notices.push('Verifica WhatsApp da aggiornare. Il timer non conferma il collegamento.');
   const error=problem || Boolean(gate.isolated?.length);
-  const review=gate.stop || missingAlarm || stale || error || data.sheetError || upcoming.some(r=>r.issue);
+  const review=gate.stop || missingAlarm || stale || error || upcoming.some(r=>r.issue);
   if(gate.stop)notices.push('Programmazione sospesa per protezione. Controlla il pannello prima di riattivarla.');
-  if(data.sheetError)notices.push('Foglio non disponibile. Impossibile verificare la coda.');
   if(gate.isolated?.length)notices.push('Tentativi esauriti per le righe '+gate.isolated.join(', ')+'. Controlla il pannello.');
   if(problem)notices.push(data.health.message || 'Controlla il servizio nel pannello.');
   if(missingAlarm)notices.push('Sveglia non configurata. Il controllo periodico è ogni '+interval+' minuti.');

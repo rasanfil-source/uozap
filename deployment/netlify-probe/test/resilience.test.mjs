@@ -328,3 +328,68 @@ test('PWA conserva più chiavi incerte, cambia solo dopo verifica esplicita',asy
   await attempt(draft);
   assert.notEqual(keys[3],keys[0]);
 });
+
+test('codice di decisione errato segnalato una volta e sostituibile',async t=>{
+  t.mock.method(Date,'now',()=>instant);
+  const r=row('test',due),{run,wa,journal}=engine([r]);
+  let attempts=0;
+  wa.sendText=async()=>{attempts++;throw Error('timeout')};
+  await run();
+  const code=(await journal().get(r.id)).decisionCode;
+  r.action='NON RICEVUTO '+(code==='1234abcd'?'8765abcd':'1234abcd');
+  await run();
+  assert.equal(r.status,'DA VERIFICARE');
+  assert.match(r.note,/Codice non valido/);
+  assert.equal(needsWork([[r.date,r.to,r.text,r.status,r.note,r.id,r.action]],instant,false),false);
+  assert.equal((await journal().get(r.id)).decisionCode,code);
+  r.action='RICEVUTO '+code;
+  await run();
+  assert.equal(r.status,'INVIATO');
+  assert.equal(attempts,1);
+});
+test('correzione di riga futura rimuove subito il vecchio avviso',async t=>{
+  t.mock.method(Date,'now',()=>instant);
+  const r={...row('test',formatLocal(instant+600000,zone)),note:'⚠ manca il testo'};
+  const {run,calls}=engine([r]);
+  const pending=()=>needsWork([[r.date,r.to,r.text,r.status,r.note,r.id]],instant,false);
+  assert.equal(pending(),true);
+  await run();
+  assert.equal(r.note,'');
+  assert.equal(pending(),false);
+  assert.equal(calls.length,0);
+});
+
+test('registro del singolo ciclo: una lettura, stessi checkpoint per 256 invii',async t=>{
+  t.mock.method(Date,'now',()=>instant);
+  for(const n of [1,20,256]){
+    const r={...row('bulk',due),to:Array.from({length:n},(_,i)=>(i+1)+'@g.us').join(';')};
+    const {blobs,run,calls,journal}=engine([r]);
+    const state=createBlobJournal({blobs,key,dryRun:false,exclusiveTick:true});
+    await run(undefined,state);
+    assert.equal(r.status,'INVIATO');
+    assert.equal(new Set(calls.map(x=>x.jid)).size,n);
+    assert.equal(state.metrics.reads,1);
+    assert.equal(state.metrics.writes,2*n+2);
+    assert.equal(state.metrics.cached,2*n+4);
+    assert.equal(state.metrics.errors,0);
+    assert.ok(state.metrics.bytesWritten>0);
+    const persisted=await journal().get(r.id);
+    assert.equal(Object.keys(persisted.sent).length,n);
+    assert.equal(persisted.inflight,null);
+  }
+});
+test('cache privata: isolata dalle mutazioni, invalidata dopo risposta persa',async()=>{
+  const blobs=memory(),store=blobs.set.bind(blobs);
+  const state=createBlobJournal({blobs,key,dryRun:false,exclusiveTick:true});
+  const sent={Anna:'ok'};
+  await state.set('a',{sent});
+  sent.Luca='non confermato';
+  (await state.get('a')).sent.Mario='non confermato';
+  assert.deepEqual((await state.get('a')).sent,{Anna:'ok'});
+  blobs.set=async(...args)=>{await store(...args);throw Error('risposta persa')};
+  await assert.rejects(state.set('a',{inflight:'Luca'}),{fatal:true});
+  assert.equal((await state.get('a')).inflight,'Luca');
+  assert.equal(state.metrics.reads,2);
+  assert.equal(state.metrics.errors,1);
+  assert.equal((await createBlobJournal({blobs,key,dryRun:false,exclusiveTick:true}).get('a')).inflight,'Luca');
+});

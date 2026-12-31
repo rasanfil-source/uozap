@@ -30,6 +30,7 @@ wa.onFatal = (m) => {
 await wa.connect();
 if (!(await wa.waitReady(5 * 60_000))) {
   log.error('Non sono riuscito a collegarmi a WhatsApp.');
+  await wa.close();
   process.exit(1);
 }
 const groups = await wa.listGroups({ force: true });

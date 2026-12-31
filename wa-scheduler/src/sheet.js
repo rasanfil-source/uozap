@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { auth, sheets } from '@googleapis/sheets';
-import { norm, sleep } from './util.js';
+import { haltedStatus, norm, sleep } from './util.js';
 import { normalizePoll, parsePollCell } from './poll.js';
 
 function samePoll(row, cell) {
@@ -358,7 +358,7 @@ export class GoogleSheet {
     if (idx < 0) { this.log?.sheetWrite?.('ID_ASSENTE', 0); return false; }
     if ([status,note,action].every(value => value === undefined)) return true;
     return this.#writeRow(idx + 2, v =>
-      (status === undefined || !['ANNULLATO','CANCELLATO','ELIMINATO','SOSPESO'].includes(String(v[3] ?? '').trim().toUpperCase()))
+      (status === undefined || !haltedStatus(v[3]))
       && String(v[5] ?? '').trim() === id && (!expected || (
       String(v[3] ?? '').trim().toUpperCase() === String(expected.status ?? '').trim().toUpperCase()
       && (expected.note === undefined || String(v[4] ?? '') === expected.note)

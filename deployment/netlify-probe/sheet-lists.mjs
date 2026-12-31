@@ -25,7 +25,7 @@ export function parseLists(values){
   return Object.fromEntries([...lists].map(([k,set])=>[k,[...set]]));
 }
 // Exclude every spelling of a conflicting name without changing stored data.
-export function availableLists(values) {
+export function availableLists(values,excluded=[]) {
   parseLists(values.slice(0,1)); // A damaged header affects the whole sheet.
   const groups=new Map(), result=[];
   for(const row of values.slice(1)){
@@ -38,13 +38,14 @@ export function availableLists(values) {
     catch(error){
       if(!(error instanceof ListError))throw error;
       // Never send a subset of a damaged list.
+      excluded.push(String(group[1][0]??'').trim() || '(senza nome)');
       console.warn('Ritmo: lista non valida esclusa integralmente');
     }
   }
   return Object.fromEntries(result);
 }
-export function availableLegacy(source){
-  return availableLists([columns,...Object.entries(source).flatMap(([k,arr])=>arr.map(n=>[k,n,'','SI']))]);
+export function availableLegacy(source,excluded){
+  return availableLists([columns,...Object.entries(source).flatMap(([k,arr])=>arr.map(n=>[k,n,'','SI']))],excluded);
 }
 export function legacy(source){
   return parseLists([columns,...Object.entries(source).flatMap(([k,arr])=>arr.map(n=>[k,n,'','SI']))]);

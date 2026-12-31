@@ -9,7 +9,7 @@ import { sheetValues } from '../lite-sheet.mjs';
 import { sessionEnvelope } from '../session-envelope.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { attachmentStore, MAX_FORM_BYTES, validateAttachment } from '../attachments.mjs';
-import { norm, parseSheetDate, normalizePhone, splitRecipients } from '../../../wa-scheduler/src/util.js';
+import { safeContactName, norm, parseSheetDate, normalizePhone, splitRecipients } from '../../../wa-scheduler/src/util.js';
 import { normalizePoll } from '../../../wa-scheduler/src/poll.js';
 import {hasDecision} from '../pending-work.mjs';
 import { retiredProbe, messageId } from '../../../wa-scheduler/src/message-id.js';
@@ -22,12 +22,12 @@ async function googleSheet(){
     {credentialsJson:process.env.GOOGLE_SERVICE_ACCOUNT_JSON,sheetsOnly:true});
 }
 async function sheetClient(){return (await googleSheet()).api.spreadsheets;}
-async function contacts(){
+async function contacts(excluded){
   const source=await controls().get('lists',{type:'json'})||{};
-  if(!Number.isInteger(source._sheetId))return availableLegacy(source);
+  if(!Number.isInteger(source._sheetId))return availableLegacy(source,excluded);
   const api=await sheetClient();
   const result=await api.values.batchGetByDataFilter({spreadsheetId:process.env.SHEET_ID,requestBody:{valueRenderOption:'FORMULA',dataFilters:[{gridRange:{sheetId:source._sheetId,startColumnIndex:0,endColumnIndex:4}}]}});
-  return availableLists(result.data.valueRanges?.[0]?.valueRange?.values||[]);
+  return availableLists(result.data.valueRanges?.[0]?.valueRange?.values||[],excluded);
 }
 const headers={'cache-control':'no-store','x-content-type-options':'nosniff'};
 export function queueInfo(rows) {
@@ -98,7 +98,7 @@ export default async function(request,context) {
       const labels=new Map();
       for(const [name,value] of rows){
         const label=String(name??'').trim(), key=norm(label), address=String(value??'').trim();
-        if(!label || !address)continue;
+        if(!safeContactName(label) || !address)continue;
         if(!labels.has(key))labels.set(key,{label,address});
         else if(labels.get(key)?.address!==address)labels.set(key,null);
       }
@@ -113,8 +113,9 @@ export default async function(request,context) {
     if(data.action==='migrate-list'){
       return Response.json(await migrate(controls(),await sheetClient(),process.env.SHEET_ID),{headers});
     } else if(data.action==='catalog'){
-      const lists=await contacts();
-      return Response.json({catalog:Object.entries(lists).map(([name,n])=>({name,count:n.length,revision:revision(n)}))},{headers});
+      const excluded=[];
+      const lists=await contacts(excluded);
+      return Response.json({excluded,catalog:Object.entries(lists).map(([name,n])=>({name,count:n.length,revision:revision(n)}))},{headers});
     } else if(data.action==='reset-auto'){
       if(!await reset(controls()))return new Response(null,{status:400,headers});
     } else if(data.action==='settings') {

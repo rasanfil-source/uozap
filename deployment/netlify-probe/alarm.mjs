@@ -17,7 +17,7 @@ export async function tick(context,onRows,deadline){
 // The only instruction accepted by Apps Script is to recompute the next alarm.
 export async function refreshAlarm(timeoutMs=18000){
   const url=process.env.RITMO_ALARM_URL, key=process.env.RITMO_ALARM_KEY;
-  if(!url && !key)return true; // legacy minute timer during migration
+  if(!url && !key)return false;
   try{
     if(!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(url) ||
        !/^[a-f0-9]{64}$/.test(key||'')) throw Error('Configurazione sveglia');

@@ -90,3 +90,22 @@ test('dashboard e worker in modalità diverse bloccano le modifiche locali',asyn
   assert.match((await r.json()).error,/Modalità diverse/);
   assert.equal(writes,0);
 });
+
+test('risposta persa e contenuto cambiato non producono un falso successo',async t=>{
+  const rows=[],settings=cfg();
+  const sheet={readMessages:async()=>({rows}),readRubrica:async()=>new Map(),
+    appendMessage:async row=>{rows.push({...row,status:''});throw Error('risposta persa')}};
+  const f=await fixture(t,{cfg:settings,demo:false,token:'a'.repeat(48),sheet});
+  const data={date:formatLocal(Date.now()+3600000,settings.timezone),to:'Mario',text:'Prima',id:crypto.randomUUID()};
+  const send=patch=>f.request('/api/messages',{method:'POST',body:JSON.stringify({...data,...patch})});
+  assert.equal((await send()).status,400);
+  assert.equal((await send({text:'Dopo'})).status,400);
+  assert.equal((await send({to:'Anna'})).status,400);
+  assert.equal((await send()).status,200);
+  assert.equal(rows.length,1);
+  fs.writeFileSync(path.join(settings.dataDir,'runtime.json'),JSON.stringify({updatedAt:Date.now(),dryRun:true,ready:true,stopping:true}));
+  const state=await(await f.request('/api/state')).json();
+  assert.equal(state.ready,false);
+  assert.equal(state.workerAlive,false);
+  assert.equal(state.stopping,true);
+});

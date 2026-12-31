@@ -97,3 +97,26 @@ test('avviso manuale una sola volta, senza contenuto privato',()=>{
   assert.match(mail[0][2],/RIGA DA CONTROLLARE/);
   assert.doesNotMatch(mail[0][2],/private/);
 });
+
+test('due destinatari incerti consecutivi richiedono due avvisi senza dati personali', async()=>{
+  const {script,mail}=setup();
+  const r={row:2,id:'id',date:'29/12/2026 10:00',to:'1@g.us;2@g.us',text:'riservato',status:'',note:''};
+  let st={};
+  const worker=new Scheduler({
+    sheet:{readMessages:async()=>({rows:[{...r}]}),get:async()=>({...r}),update:async(id,p)=>{Object.assign(r,p);return true}},
+    wa:{isReady:()=>true,waitReady:async()=>true,sendText:async()=>{throw Error('timeout')}},
+    state:{get:()=>structuredClone(st),set:(id,p)=>{st={...st,...structuredClone(p)}}},
+    cfg:{timezone:'Europe/Rome',dryRun:false,maxLateMs},log:{info(){},warn(){},error(){}},
+    now:()=>Date.parse('2026-12-29T10:00:00+01:00')
+  });
+  const wake=()=>script.avvisa_(incidents([[r.date,r.to,r.text,r.status,r.note,r.id,r.action]],{}));
+  await worker.tick();wake();wake();
+  assert.equal(mail.length,1);
+  assert.equal(st.inflight,'1@g.us');
+  r.action='RICEVUTO '+st.decisionCode;
+  wake();
+  await worker.tick();wake();wake();
+  assert.equal(st.inflight,'2@g.us');
+  assert.equal(mail.length,2);
+  assert.doesNotMatch(JSON.stringify(mail),/riservato|@g\.us|RICEVUTO/);
+});

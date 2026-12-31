@@ -262,7 +262,7 @@ function render(){
   $('#demo-banner').hidden=!data.demo;
   $('#mode-pill').textContent=data.demo?'Demo interattiva':data.dryRun?'Modalità prova':'Invio reale';
   $('#mode-pill').classList.toggle('real',!data.demo && !data.dryRun);
-  $('#connection-title').textContent=data.demo?'Uno spazio da esplorare':data.ready?'WhatsApp collegato':data.workerAlive?'Worker attivo':'Worker non rilevato';
+  $('#connection-title').textContent=data.demo?'Uno spazio da esplorare':data.stopping?'Worker in arresto':data.ready?'WhatsApp collegato':data.workerAlive?'Worker attivo':'Worker non rilevato';
   $('#connection-sub').textContent=data.demo?'Nessun account collegato':data.dryRun?'Prova · nessun invio':data.ready?'Pronto per i tuoi messaggi':'Controlla il servizio';
   $('#connection-dot').classList.toggle('idle',!data.ready);
   const pending=data.rows.filter(isPending), complete=data.rows.filter(r=>r.status===(data.dryRun || data.demo?'SIMULATO':'INVIATO')), uncertain=data.rows.filter(isUncertain);
@@ -329,7 +329,7 @@ function renderView(){
     for(const [name,type] of data.contacts){const button=el('button','contact-card');button.append(avatar(name));const info=el('span');info.append(el('strong','',name),el('small','',`${type} · Scrivi un messaggio`));button.append(info);button.onclick=()=>openCompose({to:name});grid.append(button);}
   }else{
     panel.append(el('h2','','Il tuo spazio, come lo vuoi tu.'));
-    const settings=[['Modalità',data.demo?'Demo interattiva':data.dryRun?'Prova · nessun invio reale':'Invio reale','Il passaggio agli invii reali si effettua nella configurazione del worker.'],['Fuso orario',data.timezone,'Tutti gli orari sono interpretati in questo fuso, anche da un altro dispositivo.'],['Connessione',data.demo?'Nessun account collegato':data.ready?'WhatsApp collegato':data.workerAlive?'Worker attivo':'Worker non rilevato','La dashboard legge lo stato del worker; non abbina il tuo numero.'],['Accesso','Privato, su questo computer','Su un server usa un tunnel SSH. La dashboard non è pubblicata su Internet.'],['Esiti incerti','Conferma per destinatario','Una conferma riguarda soltanto la persona indicata. Gli altri restano in coda.']];
+    const settings=[['Modalità',data.demo?'Demo interattiva':data.dryRun?'Prova · nessun invio reale':'Invio reale','Il passaggio agli invii reali si effettua nella configurazione del worker.'],['Fuso orario',data.timezone,'Tutti gli orari sono interpretati in questo fuso, anche da un altro dispositivo.'],['Connessione',data.demo?'Nessun account collegato':data.stopping?'Worker in arresto':data.ready?'WhatsApp collegato':data.workerAlive?'Worker attivo':'Worker non rilevato','La dashboard legge lo stato del worker; non abbina il tuo numero.'],['Accesso','Privato, su questo computer','Su un server usa un tunnel SSH. La dashboard non è pubblicata su Internet.'],['Esiti incerti','Conferma per destinatario','Una conferma riguarda soltanto la persona indicata. Gli altri restano in coda.']];
     if(!data.demo)settings.push(['Ultimo ciclo concluso',data.lastCompleted?new Date(data.lastCompleted).toLocaleString('it-IT',{timeZone:data.timezone}):'Non ancora registrato','Il segnale di attività continua anche durante le elaborazioni lunghe.']);
     for(const [label,value,hint] of settings){const r=el('div','settings-row'),l=el('div');l.append(el('strong','',label),el('small','',hint));r.append(l,el('span','settings-value',value));panel.append(r);}
   }

@@ -537,7 +537,7 @@ for(const size of [100,250,500])test('ripresa sotto carico: '+size+' destinatari
   t.diagnostic(JSON.stringify({size,runs,...sheet.metrics}));
 });
 
-for(const event of ['move','duplicate','cancel','pause','uncertain','interrupted']){
+for(const event of ['edit','replace','suspendEdit','move','duplicate','cancel','pause','uncertain','interrupted']){
   test('riferimento temporaneo durante il trasporto: '+event,async t=>{
     const {GoogleSheet}=await import('../../../wa-scheduler/src/sheet.js');
     const {Scheduler}=await import('../../../wa-scheduler/src/scheduler.js');
@@ -555,6 +555,9 @@ for(const event of ['move','duplicate','cancel','pause','uncertain','interrupted
     }};
     const wa={isReady:()=>true,waitReady:async()=>true,selfJid:async()=>'self@test.invalid',sendText:async()=>{
       calls++;
+      if(event==='edit')original[2]='Nuovo';
+      if(event==='replace')original.splice(1,4,'Altro','Nuovo','DA INVIARE','');
+      if(event==='suspendEdit'){original[2]='Nuovo';original[3]='SOSPESO';}
       if(event==='move')rows.unshift(['','','','INVIATO','storico','altro']);
       if(event==='duplicate')rows.push([...original]);
       if(event==='cancel')original[3]='ANNULLATO';
@@ -575,7 +578,12 @@ for(const event of ['move','duplicate','cancel','pause','uncertain','interrupted
     assert.equal(refs.size,0);
     if(event==='move')assert.equal(rows[0][4],'storico');
     if(event==='cancel'||event==='pause')assert.match(original[4],/Già inviato a: Me stesso/);
-    assert.equal(original[3],({pause:'SOSPESO',move:'INVIATO',duplicate:'INVIATO',cancel:'ANNULLATO',
+    if(['edit','replace','suspendEdit'].includes(event)){
+      assert.equal(original[2],'Nuovo');
+      assert.match(original[4],/versione precedente/);
+      assert.equal(journal.finalStatus,'INVIATO');
+    }
+    assert.equal(original[3],({edit:'BLOCCATO',replace:'BLOCCATO',suspendEdit:'SOSPESO',pause:'SOSPESO',move:'INVIATO',duplicate:'INVIATO',cancel:'ANNULLATO',
       uncertain:'DA VERIFICARE',interrupted:'DA VERIFICARE'})[event]);
   });
 }

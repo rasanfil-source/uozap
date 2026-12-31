@@ -780,3 +780,35 @@ test('40 righe senza ID usano un lotto, con isolamento solo su modifica certa',a
     assert.equal(wa.sent.length,0);
   }
 });
+
+test('Rubrica assente: proseguono i numeri internazionali e gli ID espliciti',async()=>{
+  const {sched,sheet,wa}=setup([{...manual,to:'Anna; +393331234567'},{...manual,id:'y',to:'2@g.us'}]);
+  const read=sheet.readRubrica.bind(sheet);
+  sheet.readRubrica=async()=>{throw Error('scheda assente')};
+  await sched.tick();
+  assert.equal(sheet.rows[0].status,'DA INVIARE');
+  assert.equal(sheet.rows[1].status,'INVIATO');
+  sheet.rubrica.set('anna','1@g.us');
+  sheet.readRubrica=read;
+  await sched.tick();
+  assert.deepEqual(wa.sent.map(x=>x.jid),['393331234567@s.whatsapp.net','2@g.us','1@g.us']);
+});
+test('un alias numerico non può deviare il messaggio verso un altro numero',async()=>{
+  const {sched,wa,sheet}=setup([{...manual,to:'3331234567'}],{rubrica:{3331234567:'+393447654321'}});
+  await sched.tick();
+  assert.equal(wa.sent.length,0);
+  assert.match(sheet.rows[0].note,/ambiguo/);
+});
+test('ultima conferma manuale chiude anche offline e oltre la scadenza',async()=>{
+  const {sched,wa,sheet,state,clock}=setup([{...manual,to:'1@g.us'}]);
+  wa.uncertainFor.add('1@g.us');
+  await sched.tick();
+  sheet.rows[0].action='RICEVUTO '+state.get(manual.id).decisionCode;
+  wa.ready=false;
+  clock.t+=86400000;
+  await sched.tick();await sched.tick();
+  assert.equal(sheet.rows[0].status,'INVIATO');
+  assert.equal(sheet.rows[0].action,'');
+  assert.equal(wa.sent.length,0);
+  assert.equal(state.get(manual.id).finalStatus,'INVIATO');
+});

@@ -7,6 +7,10 @@
 3. Controlla **Messaggi → In programma** e poi **Storico**. «Aggiorna» rilegge i dati. Se la sveglia non è confermata o il salvataggio ha esito incerto, cerca la riga anche nel foglio prima di riprovare. Non creare una seconda copia per sbloccare la prima.
 4. Per il QR, la modalità o la pausa apri **Opzioni → Pannello di controllo**. Scegli **Verifica collegamento**. Se serve un nuovo abbinamento scegli **Collega dispositivo** e scansiona il QR ancora valido da WhatsApp → Dispositivi collegati. Attendi l’esito prima di ripetere. L’ultima elaborazione, anche simulata, non conferma che il telefono sia collegato.
 
+Per un numero diretto usa il prefisso internazionale con `+` o `00` e formatta la cella come testo. Evita nomi della Rubrica simili a numeri di telefono, identificativi WhatsApp o elenchi di destinatari. Se manca l'accesso alla Rubrica, i numeri senza prefisso esplicito devono attendere il controllo di eventuali omonimi.
+
+Lascia invariata una riga **IN INVIO**. Se una modifica viene rilevata dopo la partenza, verifica l'esito originale nella chat prima di creare una nuova riga. Per **DA VERIFICARE** usa il codice riportato nell'esito corrente. Due destinatari della stessa lista possono richiedere due decisioni successive.
+
 Dal pannello puoi anche programmare un sondaggio con due opzioni diverse, entrambe selezionabili, oppure un allegato JPEG, PNG, PDF, DOC o DOCX fino a 4.000.000 byte. Le liste accettano fino a 256 numeri internazionali distinti. Dopo la migrazione delle liste su Fogli usa il collegamento di gestione del pannello. Se una lista cambia durante la composizione riapri e ricontrolla i destinatari. Le righe già salvate mantengono i destinatari registrati.
 
 ## Programmare direttamente da Google Fogli

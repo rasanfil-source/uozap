@@ -1,3 +1,9 @@
+# 3.3.4 · candidata del 31 dicembre 2026
+
+- Fase 20. Controllo della riga prima di registrare l'esito, gestione della Rubrica indisponibile e conferma manuale dell'ultimo destinatario anche con WhatsApp offline.
+- Fase 21. Avvisi separati per destinatari consecutivi da verificare, segnalazione delle liste escluse, controlli sui duplicati tra prova e invio reale e diagnosi degli errori GAS. Aggiornare anche lo script GAS al rilascio.
+- Fase 22. Ridotte le letture del registro cloud durante il singolo ciclo mantenendo tutte le scritture di sicurezza. Aggiunti contatori aggregati e pulizia dei file temporanei in caso di preparazione interrotta da un errore.
+
 # 3.3.3 · candidata del 31 dicembre 2026
 
 - Fase 17. Le prenotazioni interrotte prima dell'invio restano riconoscibili. L'arresto locale attende il lavoro in corso e lascia riprendibili i destinatari mancanti. Una risposta WhatsApp incerta richiede sempre verifica.

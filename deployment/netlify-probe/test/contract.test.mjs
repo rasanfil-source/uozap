@@ -19,7 +19,7 @@ test('timer, dispatch firmato, blocco e riarmo dal pannello con Fogli offline',a
   globalThis.append=()=>{appends++};
   const mocks={'../../../wa-scheduler/src/sheet.js':'export class GoogleSheet{async appendMessage(){globalThis.append()}}','@netlify/blobs':'export const getStore=()=>globalThis.memory;export const listStores=async()=>({stores:globalThis.stores})','qrcode':'export default {}',
     'pino':'export default ()=>({})','@whiskeysockets/baileys':'export const BufferJSON={}',
-    '../lite-sheet.mjs':"export const sheetValues=async(env,range)=>range==='Rubrica!A2:B'?[['Alfa','1'],[' Alfa ','1'],[],['Beta','2'],['Dup','3'],['dup','4'],['Vuoto']]:globalThis.rows()",
+    '../lite-sheet.mjs':"export const sheetValues=async(env,range)=>range==='Rubrica!A2:B'?[['Alfa','1'],[' Alfa ','1'],[],['Beta','2'],['Dup','3'],['dup','4'],['Vuoto'],['A; B','x'],['3331234567','y'],['Me stesso','z']]:globalThis.rows()",
     './lite-sheet.mjs':'export const sheetValues=async()=>globalThis.rows()',
     '../run-sheet-tick.mjs':'export const runSheetTick=()=>globalThis.work()'};
   const hooks=registerHooks({resolve(s,c,next){

@@ -2,7 +2,31 @@
 
 ## Collaudo ripetibile senza pubblicare
 
-Linux, Node 22.24.0 e Chromium. Su questa revisione sono passati 142 test del worker e 118 test cloud, senza salti. La verifica Playwright è separata dai 260 test Node.
+Linux, Node 22.24.0 e Chromium. Su questa revisione sono passati 146 test del worker e 130 test cloud, senza salti. La verifica Playwright è separata dai 276 test Node.
+
+### Fase 20 · Esiti e destinatari
+
+Con Fogli simulato, una modifica rilevata alla chiusura dell'invio impedisce di attribuire l'esito al nuovo testo. Il registro conserva l'invio originale anche al riavvio. La lettura di controllo e la scrittura su Fogli sono operazioni separate. Non modificare la riga durante IN INVIO.
+
+Verificate la conferma manuale dell'ultimo destinatario con WhatsApp offline e la gestione di una Rubrica irraggiungibile. I destinatari espliciti possono procedere. I nomi e i numeri senza prefisso internazionale esplicito richiedono il controllo della Rubrica. Un esito incerto resta soggetto alla decisione dell'operatore.
+
+### Fase 21 · Avvisi e interfacce
+
+Due destinatari consecutivi da verificare generano due avvisi distinti. I controlli ripetuti dello stesso episodio non duplicano l'avviso. Verificati anche il codice di decisione obsoleto, la correzione di una riga futura, la distinzione tra prova e invio reale, le liste escluse e gli errori della sveglia simulata. Restano GAS e il controllo di sicurezza ogni 30 minuti.
+
+### Fase 22 · Registro cloud e preparazione
+
+Una riga per ciclo, destinatari distinti, archivio simulato, invii riusciti. La prova in `test/resilience.test.mjs` controlla anche lo stato persistito al termine.
+
+| Destinatari | Letture remote senza cache | Letture remote con cache | Scritture in entrambi i casi |
+|---:|---:|---:|---:|
+| 1 | 7 | 1 | 4 |
+| 20 | 45 | 1 | 42 |
+| 256 | 517 | 1 | 514 |
+
+La cache vale solo nel singolo ciclo con accesso esclusivo alla sessione e conserva fino a 64 righe. Dopo una risposta di scrittura persa si rilegge l'archivio. I conteggi riguardano il registro su Blobs. Le chiamate a Fogli, i tempi di rete e i crediti Netlify richiedono misure separate.
+
+Verificate con Node la preparazione temporanea, la pulizia dopo un errore e le destinazioni Panel ed Engine. Prima dell'uso reale restano da verificare lo script GAS aggiornato, gli avvisi, Google Fogli, WhatsApp e Netlify. PowerShell e l'installazione su server non sono stati eseguiti.
 
 ### Fase 17 · Ripresa e salvataggi
 
@@ -42,7 +66,7 @@ La PWA conserva nella scheda una chiave e l’impronta dell’ultima bozza in at
 
 - [ ] Dopo il ripristino dei crediti e solo con autorizzazione, usare destinatari di prova controllati per messaggio diretto, gruppo, allegato e sondaggio. Verificare che ogni ID abbia una conferma positiva, una sola copia nella chat e un esito coerente nel registro e sul foglio.
 - [ ] Se manca una conferma attesa, fermare il collaudo e controllare la chat. Non autorizzare il reinvio sulla sola base del timeout. Verificare anche la ricezione dopo la chiusura del socket cloud.
-- [ ] Verificare in ambiente autorizzato la concorrenza degli allegati e le letture mirate di Fogli. Nessun servizio reale è stato usato per il collaudo delle fasi 14–16.
+- [ ] Verificare in ambiente autorizzato la concorrenza degli allegati e le letture mirate di Fogli. Nessun servizio reale è stato usato per il collaudo delle fasi 14–22.
 
 ### Fase 11 · Ripresa e integrità degli invii
 
@@ -86,7 +110,7 @@ Verificati passaggio gennaio/febbraio e cambi d’ora di marzo e ottobre 2027. P
 
 ### Fase 10 · Candidata per il 24 gennaio 2027
 
-L’identificativo della candidata è lo SHA completo del commit di consolidamento delle fasi 14–16. Annotarlo insieme all’esito dei test. Non usare automaticamente un main successivo. In caso di differenze confrontare le revisioni e ripetere i test sul codice da pubblicare. Nessuna pubblicazione è automatica.
+L’identificativo della candidata è lo SHA completo del commit di consolidamento delle fasi 20–22. Annotarlo insieme all’esito dei test. Non usare automaticamente un main successivo. In caso di differenze confrontare le revisioni e ripetere i test sul codice da pubblicare. Nessuna pubblicazione è automatica.
 
 - [x] Worker, cloud, controllo sintattico, Chromium, configurazioni locali Engine e Panel, audit dipendenze e prova di sessione simulata.
 - [ ] Confrontare SHA, versioni attive e dati sui consumi della settimana di osservazione. Controllare crediti disponibili e quote effettive prima di intervenire.

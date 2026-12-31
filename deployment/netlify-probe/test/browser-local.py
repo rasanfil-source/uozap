@@ -139,6 +139,7 @@ with sync_playwright() as pw:
     p.click('#settings [data-close]')
     p.click('#toggle')
     p.wait_for_selector('text=Gruppo prova')
+    assert not p.locator('#contact-1').count()
     p.click('#list-0')
     p.fill('#message','Rifiutato')
     p.click('#schedule')

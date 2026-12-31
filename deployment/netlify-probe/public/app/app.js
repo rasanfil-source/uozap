@@ -1,4 +1,4 @@
-import { norm } from './scheduler-utils.js';
+import { norm, safeContactName } from './scheduler-utils.js';
 import { serviceStatus, local, dayName, presets, recipients, validate, messages, duplicate, listDuplicate } from './model.js';
 import { request, newAfterReview } from './api.js';
 
@@ -75,9 +75,10 @@ function chooseList(item){
 }
 function loadCatalog(){
   if(!state?.hasLists || catalog || loadingCatalog || !available)return;
-  loadingCatalog=request({action:'catalog'}).then(items=>{
+  loadingCatalog=request({action:'catalog'}).then(({items,excluded})=>{
     if(!state)return;
     catalog=items;
+    if(excluded.length)error('Liste escluse per dati non validi: '+excluded.join(', ')+'. Controlla la scheda Liste.');
     if(!$('recents').hidden)showRecents();
   }).catch(e=>{
     if(e.message==='login')unavailable(e);
@@ -149,7 +150,7 @@ function showRecents() {
   const q=searchKey(to.value);
   const known=new Set(selected.map(norm));
   const matches=n=>!known.has(norm(n)) && q.split(' ').every(word=>searchKey(n).includes(word));
-  const names=(directory||[]).filter(matches);
+  const names=(directory||[]).filter(n=>safeContactName(n) && matches(n));
   if(q)names.sort((a,b)=>Number(searchKey(b).startsWith(q))-Number(searchKey(a).startsWith(q)));
   const contacts=names.slice(0,20);
   const seen=new Set(contacts.map(norm));

@@ -87,29 +87,49 @@ function sincronizza_(fired) {
   const lock=LockService.getScriptLock();
   lock.waitLock(25000);
   try {
-    const base=PropertiesService.getScriptProperties().getProperty('RITMO_ENGINE_URL');
-    if (!/^https:\/\/[a-z0-9-]+\.netlify\.app$/.test(base)) throw Error('URL motore non valido');
-    const path='/.netlify/functions/wake', stamp=String(Date.now());
-    const result=UrlFetchApp.fetch(base+path,{method:'post',followRedirects:false,
-      headers:{'x-ritmo-time':stamp,'x-ritmo-signature':mac_(['POST',path,stamp,''].join('\n'))}});
-    const {next, alerts}=JSON.parse(result.getContentText());
-    if (!Number.isSafeInteger(next) || next<0) throw Error('Risposta sveglia non valida');
-    imposta_(next,false,fired);
+    let next, alerts;
+    let stage='config';
+    try {
+      const base=PropertiesService.getScriptProperties().getProperty('RITMO_ENGINE_URL');
+      if (!/^https:\/\/[a-z0-9-]+\.netlify\.app$/.test(base)) throw Error('URL motore non valido');
+      const path='/.netlify/functions/wake', stamp=String(Date.now());
+      const signature=mac_(['POST',path,stamp,''].join('\n'));
+      stage='offline';
+      const result=UrlFetchApp.fetch(base+path,{method:'post',followRedirects:false,
+        headers:{'x-ritmo-time':stamp,'x-ritmo-signature':signature}});
+      stage='response';
+      ({next,alerts}=JSON.parse(result.getContentText()));
+      if(!Number.isSafeInteger(next) || next<0 || (alerts && !Array.isArray(alerts.events)))
+        throw Error('Risposta sveglia non valida');
+    } catch (error) {
+      const status={config:'CONFIGURAZIONE SVEGLIA NON VALIDA',offline:'MOTORE IRRAGGIUNGIBILE',response:'RISPOSTA MOTORE NON VALIDA'}[stage];
+      try { imposta_(Date.now()+5*60000,true,fired); }
+      catch { console.warn('Ritmo: impossibile creare la sveglia di recupero'); }
+      try { avvisa_({events:[{id:stage,status}],complete:false}); }
+      catch { console.warn('Ritmo: avviso di connessione da riprovare'); }
+      throw error;
+    }
+    let triggerError;
+    try { imposta_(next,false,fired); }
+    catch (error) {
+      triggerError=error;
+      alerts=alerts || {events:[],complete:false};
+      alerts.events.push({id:'trigger',status:'SVEGLIA NON PROGRAMMATA'});
+      try { imposta_(Date.now()+5*60000,true,fired); }
+      catch { console.warn('Ritmo: sveglia di recupero non disponibile'); }
+    }
     if (alerts) {
       try { avvisa_(alerts); }
       catch {
-        // Keep any earlier alarm. A failed notification is still pending.
         const retry=Date.now()+5*60000;
-        if(!next || retry<next) imposta_(retry,true,fired);
+        if(!next || retry<next || triggerError){
+          try { imposta_(retry,true,fired); }
+          catch { console.warn('Ritmo: recupero avviso non programmato'); }
+        }
         console.warn('Ritmo: avviso email da riprovare');
       }
     }
-  } catch (error) {
-    try { imposta_(Date.now()+5*60000,true,fired); }
-    catch { console.warn('Ritmo: impossibile creare la sveglia di recupero'); }
-    try { avvisa_({events:[{id:'offline',status:'MOTORE IRRAGGIUNGIBILE'}],complete:false}); }
-    catch { console.warn('Ritmo: avviso di connessione da riprovare'); }
-    throw error;
+    if(triggerError)throw triggerError;
   } finally { lock.releaseLock(); }
 }
 
@@ -124,7 +144,7 @@ function avvisa_({events,complete}) {
   const seen=new Set(previous);
   const current=new Set(events.map(e=>e.id));
   const unknown=events.filter(e=>!seen.has(e.id));
-  const keep=previous.filter(id=>complete?current.has(id):id!=='offline'||current.has('offline'));
+  const keep=previous.filter(id=>complete?current.has(id):!['offline','config','response','trigger'].includes(id)||current.has(id));
   if(unknown.length){
     const address=Session.getEffectiveUser().getEmail();
     if(!address) throw Error('Avvisi senza destinatario');

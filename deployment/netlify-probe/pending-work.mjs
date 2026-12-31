@@ -1,5 +1,5 @@
 import {retiredProbe} from '../../wa-scheduler/src/message-id.js';
-import { parseSheetDate, splitRecipients } from '../../wa-scheduler/src/util.js';
+import { haltedStatus, wrongFile, parseSheetDate, splitRecipients } from '../../wa-scheduler/src/util.js';
 import { isLiveId } from '../../wa-scheduler/src/message-id.js';
 import { parsePollCell } from '../../wa-scheduler/src/poll.js';
 
@@ -32,7 +32,7 @@ export function needsWork(values,now=Date.now(),dryRun) {
       if (mode && mode !== (dryRun ? 'prova' : 'live')) return false;
     }
     if(status==='IN INVIO' || (status==='DA VERIFICARE' && hasDecision(v[6]))) return true;
-    if(['ANNULLATO','SOSPESO','CANCELLATO','ELIMINATO'].includes(status))
+    if(haltedStatus(status))
       return !!id && String(v[4]||'').startsWith('in corso · '+(dryRun?'prova':'live')+' · ');
     if(status && status!=='DA INVIARE') return false;
     const date=parseSheetDate(v[0],'Europe/Rome');
@@ -43,11 +43,12 @@ export function needsWork(values,now=Date.now(),dryRun) {
       return dryRun!==false || date<=now;
     }
     const action=String(v[6]??'').trim();
-    if(/^ALLEGATO:/i.test(action) && (!id.startsWith('file-') || action!=='ALLEGATO:'+id))return !warned;
+    if(wrongFile({action,id}))return !warned;
     let poll;
     try { poll=parsePollCell(v[7]); } catch { return !warned; }
     if(!v[0] || date===null || !splitRecipients(to).length || (!text && !id.startsWith('file-'))
       || (poll && (id.startsWith('file-') || poll.name!==text)) || (id.startsWith('poll-') && !poll)) return !warned;
-    return date<=now;
+    // Validate corrected future rows once to clear the stale warning.
+    return warned || date<=now;
   });
 }

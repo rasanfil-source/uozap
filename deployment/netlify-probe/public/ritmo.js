@@ -297,7 +297,11 @@ $('compose').onclick = async () => {
   catalog=[];
   if(Number.isInteger(state.listSheet)||state.lists?.length){
     $('compose').disabled=true;
-    try{catalog=(await api({action:'catalog'})).catalog;}
+    try{
+      const data=await api({action:'catalog'});
+      catalog=data.catalog;
+      if(data.excluded?.length)alertMessage('Liste escluse per dati non validi: '+data.excluded.join(', ')+'. Controlla la scheda Liste.');
+    }
     catch(e){alertMessage('Liste non disponibili. '+e.message);}
     finally{$('compose').disabled=false;}
   }

@@ -196,3 +196,20 @@ test('motore offline e quota trigger esaurita non sopprimono la notifica',()=>{
   assert.equal(r.messages[0].events[0].id,'offline');
   assert.doesNotThrow(()=>r.script.modificaRitmo());
 });
+
+test('motore raggiungibile, errore trigger preserva gli avvisi originali',()=>{
+  const r=rig();
+  r.quota(true);
+  r.script.UrlFetchApp.fetch=()=>({getContentText:()=>JSON.stringify({
+    next:r.now+60000,alerts:{events:[{id:'one',status:'DA VERIFICARE'}],complete:true}
+  })});
+  assert.throws(r.edit,/quota/);
+  assert.deepEqual([...r.messages[0].events].map(e=>e.status),['DA VERIFICARE','SVEGLIA NON PROGRAMMATA']);
+});
+test('risposta malformata distinta dal motore offline',()=>{
+  const r=rig();
+  r.script.UrlFetchApp.fetch=()=>({getContentText:()=>'{}'});
+  assert.throws(r.edit,/Risposta/);
+  assert.equal(r.messages[0].events[0].id,'response');
+  assert.equal(r.first().time,r.now+300000);
+});

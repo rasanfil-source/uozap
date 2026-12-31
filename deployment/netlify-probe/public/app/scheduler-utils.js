@@ -14,6 +14,12 @@ export function splitRecipients(cell) {
     .filter(Boolean);
 }
 
+// A suggested label must resolve as exactly one name in the scheduler.
+export const shortNumericName = value => /^\d{1,5}$/.test(value);
+export const safeContactName = name => !!name && !/[;\r\n]/.test(name) &&
+  norm(name)!=='me stesso' && !/@(g\.us|s\.whatsapp\.net|lid)$/.test(name) &&
+  (!looksLikePhone(name) || shortNumericName(name));
+
 // ---------------------------------------------------------------- date
 
 // The timezone formatter is reusable across all rows, including DST changes.
@@ -134,4 +140,19 @@ export function normalizePhone(raw, defaultCountryCode = '39') {
     }
   }
   return /^[1-9]\d{7,14}$/.test(digits) ? digits : null;
+}
+
+export const wrongFile = ({id,action}) => /^ALLEGATO:/i.test(action || '') &&
+  (!id.startsWith('file-') || action !== 'ALLEGATO:' + id);
+
+export const haltedStatus = status => ['ANNULLATO','CANCELLATO','ELIMINATO','SOSPESO'].includes(String(status??'').trim().toUpperCase());
+
+export function normalizePoll(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Sondaggio non valido');
+  const name = typeof value.name === 'string' ? value.name.trim() : '';
+  const values = Array.isArray(value.values) ? value.values.map(option => typeof option === 'string' ? option.trim() : '') : [];
+  if (!name || name.length > 255) throw new Error('La domanda del sondaggio deve contenere da 1 a 255 caratteri');
+  if (values.length !== 2 || values.some(option => !option || option.length > 100)) throw new Error('Il sondaggio richiede due opzioni, ciascuna da 1 a 100 caratteri');
+  if (values[0].toLocaleLowerCase() === values[1].toLocaleLowerCase()) throw new Error('Le due opzioni del sondaggio devono essere diverse');
+  return { name, values, selectableCount: 2 };
 }

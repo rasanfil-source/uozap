@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { loadConfig, requireSheet } from './config.js';
 import { State } from './state.js';
-import { parseSheetDate, splitRecipients, formatLocal } from './util.js';
+import { safeContactName, parseSheetDate, splitRecipients, formatLocal } from './util.js';
 
 const webRoot = fileURLToPath(new URL('../web/', import.meta.url));
 const json = (res, status, data) => { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(data)); };
@@ -106,13 +106,13 @@ export async function createDashboard({ cfg = loadConfig(), demo = false, sheet:
       if (url.pathname === '/api/state' && req.method === 'GET') {
         const rows = await getRows(); const st = journal();
         const runtime = readRuntime();
-        const contacts = demo ? [ ['Mario', 'Persona'], ['Anna', 'Persona'], ['Luca', 'Persona'], ['Laura', 'Persona'], ['Giulia', 'Persona'], ['Gruppo volontari', 'Gruppo'], ['Equipe organizzativa', 'Gruppo'] ] : [...await sheet.readRubrica({display:true})].map(([name, value]) => [name, /@g\.us$/.test(value) || !/^[+\d]/.test(value) ? 'Gruppo o alias' : 'Persona']);
+        const contacts = demo ? [ ['Mario', 'Persona'], ['Anna', 'Persona'], ['Luca', 'Persona'], ['Laura', 'Persona'], ['Giulia', 'Persona'], ['Gruppo volontari', 'Gruppo'], ['Equipe organizzativa', 'Gruppo'] ] : [...await sheet.readRubrica({display:true})].filter(([name,value])=>value && safeContactName(name)).map(([name, value]) => [name, /@g\.us$/.test(value) || !/^[+\d]/.test(value) ? 'Gruppo o alias' : 'Persona']);
         const enriched = rows.filter(r => r.to || r.text || r.date).map(r => {
           const s = stateFor(r.id, st);
           return { ...r, simulation: isSimulationId(r.id), status: r.status.trim().toUpperCase(), when: parseSheetDate(r.date, cfg.timezone), delivered: Object.keys(s?.sent || {}), uncertain: s?.inflight || null, decisionCode: s?.inflightJid ? s.decisionCode || null : null };
         });
-        json(res, 200, { demo, dryRun: cfg.dryRun, timezone: cfg.timezone, ready: demo ? false : runtime.ready && Date.now() - runtime.updatedAt < 90000,
-          lastCompleted:runtime.lastCompleted, workerAlive: !demo && Date.now() - runtime.updatedAt < 90000, rows: enriched, contacts,
+        json(res, 200, { demo, dryRun: cfg.dryRun, timezone: cfg.timezone, stopping: Boolean(runtime.stopping), ready: demo ? false : !runtime.stopping && runtime.ready && Date.now() - runtime.updatedAt < 90000,
+          lastCompleted:runtime.lastCompleted, workerAlive: !demo && !runtime.stopping && Date.now() - runtime.updatedAt < 90000, rows: enriched, contacts,
           sheetUrl: demo ? null : `https://docs.google.com/spreadsheets/d/${encodeURIComponent(cfg.sheetId)}/edit` }); return;
       }
       if (req.method !== 'POST') { json(res, 404, { error: 'Operazione non trovata' }); return; }
@@ -127,7 +127,13 @@ export async function createDashboard({ cfg = loadConfig(), demo = false, sheet:
           cache = null;
           const simulationId = messageId(id, {simulation:true});
           const savedId = !demo && cfg.dryRun ? simulationId : id;
-          if ((await getRows()).some(r => r.id === id || r.id === simulationId)) return { ok: true, id };
+          const existing = (await getRows()).filter(r => r.id === id || r.id === simulationId);
+          if (existing.length) {
+            const row = existing[0];
+            if (existing.length===1 && row.id===savedId && row.to===to && row.text===text &&
+                row.date===date && !row.poll && !row.pollError) return { ok:true,id };
+            throw new Error('ID già utilizzato per dati diversi o duplicati. Controlla il foglio e riapri la composizione.');
+          }
           if (demo) memory.push({ date, to, text, id, status: 'DA INVIARE', note: '', action: '' });
           else {
             const requests = new State(path.join(cfg.dataDir, 'dashboard-requests.json'));

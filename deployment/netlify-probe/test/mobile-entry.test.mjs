@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync,cpSync,readFileSync,rmSync,existsSync} from 'node:fs';
+import {mkdirSync,mkdtempSync,cpSync,readFileSync,rmSync,existsSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {spawnSync} from 'node:child_process';
@@ -95,4 +95,29 @@ test('duplicati distinti per tipo, testo numerico e opzioni normalizzate',()=>{
   assert.equal(duplicate([poll],{...data,text:'Test',poll:{values:['C','D']}}),false);
   poll[7]=JSON.stringify({name:'Test',values:['a','A']});
   assert.equal(messages([poll]).upcoming[0].issue,true);
+});
+
+test('simulazione e reale sono distinti se la modalità è nota',async()=>{
+  const {revision}=await import('../sheet-lists.mjs');
+  const draft={date:'2027-01-03 12:00',to:'+393331234567',text:'test',simulation:false};
+  draft.revision=revision([draft.to]);
+  const row=[draft.date,draft.to,draft.text,'','','00000000-0000-4000-8000-000000000001-sim'];
+  assert.equal(duplicate([row],draft),false);
+  assert.equal(await listDuplicate([row],draft),false);
+  assert.equal(duplicate([row],{...draft,simulation:true}),true);
+  row[5]='legacy';
+  assert.equal(duplicate([row],draft),true);
+});
+
+test('preparazione interrotta rimuove solo la propria cartella temporanea',()=>{
+  const base=mkdtempSync(join(tmpdir(),'ritmo-stage-test-'));
+  const root=join(base,'ritmo-stage-'+'1'.repeat(32)),file=join(base,'stage-release.mjs');
+  try{
+    cpSync(new URL('../stage-release.mjs',import.meta.url),file);
+    assert.notEqual(spawnSync(process.execPath,[file,root]).status,0);
+    assert.equal(existsSync(root),false);
+    mkdirSync(root);
+    assert.notEqual(spawnSync(process.execPath,[file,root]).status,0);
+    assert.ok(existsSync(root));
+  }finally{rmSync(base,{recursive:true,force:true})}
 });
