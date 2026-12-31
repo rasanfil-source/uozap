@@ -31,9 +31,17 @@ async function api(url, options={}) {
 }
 const post = (url,payload)=>api(url,{method:'POST',body:JSON.stringify(payload)});
 const dayKey=when=>new Intl.DateTimeFormat('en-CA',{timeZone:data?.timezone || 'Europe/Rome',year:'numeric',month:'2-digit',day:'2-digit'}).format(when);
+// Step by calendar days in the configured zone, independent of DST length.
+function calendarDay(offset){
+  const [year,month,day]=dayKey(Date.now()).split('-').map(Number);
+  const utc=Date.UTC(year,month-1,day+offset,12);
+  const iso=stamp=>new Date(stamp).toISOString().slice(0,10);
+  const actual=Date.parse(dayKey(utc)), wanted=Date.parse(iso(utc));
+  return utc+wanted-actual;
+}
 function dateInfo(when){
   if(!Number.isFinite(when))return {day:'Data da verificare',time:'—'};
-  const key=dayKey(when), today=dayKey(Date.now()), tomorrow=dayKey(Date.now()+86400000);
+  const key=dayKey(when), today=dayKey(Date.now()), tomorrow=dayKey(calendarDay(1));
   return {day:key===today?'Oggi':key===tomorrow?'Domani':new Intl.DateTimeFormat('it-IT',{timeZone:data.timezone,day:'numeric',month:'short'}).format(when),time:new Intl.DateTimeFormat('it-IT',{timeZone:data.timezone,hour:'2-digit',minute:'2-digit'}).format(when)};
 }
 function badge(row){
@@ -86,7 +94,7 @@ function renderWeek(){
   const strip=$('#week-strip'); strip.replaceChildren();
   const all=el('button',`day day-all ${selectedDay===null?'active':''}`); all.append(icon('calendar'),el('span','','Tutti'));all.setAttribute('aria-pressed',String(selectedDay===null));all.onclick=()=>{selectedDay=null;renderWeek();renderList();};strip.append(all);
   for(let i=0;i<7;i++){
-    const when=Date.now()+i*86400000,key=dayKey(when);
+    const when=calendarDay(i),key=dayKey(when);
     const b=el('button',`day ${selectedDay===key?'active':''}`);b.setAttribute('aria-label',new Intl.DateTimeFormat('it-IT',{timeZone:data.timezone,dateStyle:'full'}).format(when));b.setAttribute('aria-pressed',String(selectedDay===key));
     b.append(el('span','day-name',i===0?'Oggi':new Intl.DateTimeFormat('it-IT',{timeZone:data.timezone,weekday:'short'}).format(when)),el('span','day-number',new Intl.DateTimeFormat('it-IT',{timeZone:data.timezone,day:'2-digit'}).format(when)));
     const mark=el('span','day-mark');mark.style.visibility=data.rows.some(r=>Number.isFinite(r.when)&&dayKey(r.when)===key)?'visible':'hidden';b.append(mark);b.onclick=()=>{selectedDay=selectedDay===key?null:key;renderWeek();renderList();};strip.append(b);
@@ -94,7 +102,7 @@ function renderWeek(){
 }
 function renderList(){
   if(!data)return;
-  let rows=data.rows.filter(r=>view!=='history' || !isPending(r));
+  let rows=data.rows.filter(r=>view!=='history' || filter==='pending' || !isPending(r));
   if(filter==='pending')rows=rows.filter(isPending);if(filter==='uncertain')rows=rows.filter(isUncertain);
   if(selectedDay)rows=rows.filter(r=>Number.isFinite(r.when)&&dayKey(r.when)===selectedDay);
   if(search)rows=rows.filter(r=>`${r.to} ${r.text}`.toLocaleLowerCase('it').includes(search));

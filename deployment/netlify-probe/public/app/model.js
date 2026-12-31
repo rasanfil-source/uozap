@@ -146,6 +146,12 @@ export async function listDuplicate(rows,data) {
 }
 
 // L'attesa del timer può precedere una modifica manuale del foglio.
+// This controls only visible-page polling. GAS remains independent.
+export function quietQueue(upcoming,now=Date.now()){
+  return Array.isArray(upcoming) && upcoming.every(r=>!r.issue && r.status!=='IN INVIO' &&
+    Number.isFinite(r.at) && r.at>now+5*minute);
+}
+
 export function serviceStatus(data, upcoming, now=Date.now()){
   const {paused,dryRun}=data.settings;
   const gate=data.economy||{};
@@ -176,6 +182,7 @@ export function serviceStatus(data, upcoming, now=Date.now()){
   if(deferred){
     const why=gate.reason==='RIGHE_INVARIATE'?'Il foglio non è cambiato dopo l’ultima elaborazione.':
       gate.reason==='PRENOTAZIONE_FOGLIO'?'Prenotazione sul foglio non confermata.':
+      gate.reason==='NOTA_FOGLIO'?'Annotazione non salvata. Controlla i dati della riga.':
       gate.reason==='ESITO_FOGLIO'?'Esito non aggiornato sul foglio. Verifica prima di riprovare.':
       ['LETTURA','GOOGLE'].includes(gate.reason)?'Lettura del foglio non riuscita.':
       'Il controllo precedente non è riuscito.';

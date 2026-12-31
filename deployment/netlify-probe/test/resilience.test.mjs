@@ -393,3 +393,17 @@ test('cache privata: isolata dalle mutazioni, invalidata dopo risposta persa',as
   assert.equal(state.metrics.errors,1);
   assert.equal((await createBlobJournal({blobs,key,dryRun:false,exclusiveTick:true}).get('a')).inflight,'Luca');
 });
+
+test('controllo di scadenza isolato non apre WhatsApp, anche dopo una modifica concorrente',async t=>{
+  t.mock.method(Date,'now',()=>instant);
+  const old={...row('old',formatLocal(instant-86400000,zone))},current=row('current',due);
+  const {run,wa,calls}=engine([old,current]);
+  wa.prepare=()=>assert.fail('connessione inattesa');
+  const eligible=()=>true;eligible.expiryOnly=()=>true;
+  await run(eligible);
+  assert.equal(old.status,'SCADUTO');assert.equal(current.status,'');assert.equal(calls.length,0);
+});
+test('decisione mista risveglia il cloud, avviso obsoleto riletto anche senza ID',()=>{
+  assert.equal(needsWork([[due,'A','x','DA VERIFICARE','','abc',' Non ricevuto ABCDEF00 ']],instant,false),true);
+  assert.equal(needsWork([[formatLocal(instant+86400000,zone),'A','x','','⚠ manca data','']],instant,false),true);
+});

@@ -147,3 +147,15 @@ test('le note private di H restano fuori dalla risposta della dashboard',async t
   assert.equal(response.status,200);
   assert.doesNotMatch(await response.text(),/pollCell|riservato/);
 });
+
+test('il pensionamento blocca anche una dashboard già aperta',async t=>{
+  const settings=cfg();let writes=0;
+  const sheet={readMessages:async()=>({rows:[]}),appendMessage:async()=>writes++};
+  const f=await fixture(t,{cfg:settings,demo:false,sheet,token:'a'.repeat(64)});
+  fs.writeFileSync(path.join(settings.dataDir,'retired.json'),'{}');
+  for(const endpoint of ['','/abc/decision','/abc/retry']){
+    const res=await f.request('/api/messages'+endpoint,{method:'POST',body:JSON.stringify({id:crypto.randomUUID(),date:formatLocal(Date.now()+3600000,'Europe/Rome'),to:'A',text:'demo'})});
+    assert.match((await res.json()).error,/disattivata/);
+  }
+  assert.equal(writes,0);
+});

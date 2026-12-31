@@ -31,6 +31,7 @@ class SheetBudget {
       const now = this.now();
       while (calls.length && calls[0] <= now - 60000) calls.shift();
       if (calls.length < 48) { calls.push(now); return; }
+      if(this.interactive)throw Object.assign(Error("Quota temporanea"),{code:429});
       await this.wait(60000 - (now - calls[0]));
     }
   }
@@ -42,6 +43,7 @@ export class GoogleSheet {
   verifiesClaims = true;
   constructor(cfg, log, { credentialsJson, sheetsOnly = false } = {}) {
     this.cfg = cfg;
+    this.budget.interactive = cfg.interactive;
     this.log = log;
     let credentials;
     try {
@@ -85,7 +87,8 @@ export class GoogleSheet {
         return await fn();
       } catch (e) {
         lastErr = e;
-        const code = e?.code ?? e?.response?.status;
+        const code = e?.response?.status ?? e?.code;
+        if(this.cfg.interactive && Number(code)===429)break;
         const transient = code === 429 || (typeof code === 'number' && code >= 500) || e?.code === 'ECONNRESET' || e?.code === 'ETIMEDOUT';
         if (!transient || attempt === 3) break;
         this.metrics.retries++;

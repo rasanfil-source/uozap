@@ -18,7 +18,7 @@ import { saveList } from '../save-list.mjs';
 async function googleSheet(){
   const {GoogleSheet}=await import('../../../wa-scheduler/src/sheet.js');
   const log={info(){},warn(){},sheetWrite(stage,status){console.warn('Ritmo: scrittura foglio',stage,status)}};
-  return new GoogleSheet({sheetId:process.env.SHEET_ID,tabs},log,
+  return new GoogleSheet({sheetId:process.env.SHEET_ID,tabs,interactive:true},log,
     {credentialsJson:process.env.GOOGLE_SERVICE_ACCOUNT_JSON,sheetsOnly:true});
 }
 async function sheetClient(){return (await googleSheet()).api.spreadsheets;}
@@ -89,7 +89,10 @@ export default async function(request,context) {
       const interval=clockConfig.schedule==='* * * * *' ? 1 : safetyMinutes;
       const alarm={safetyMinutes:interval,lastWake:lastWake?.at,configured:Boolean(process.env.RITMO_ALARM_URL && process.env.RITMO_ALARM_KEY)};
       const lists = storedLists || {};
-      return Response.json({settings:config.settings,settingsVersion:config.version,queue:queueInfo(rows),clock,health,alarm,rows:rows||[],sheetError:!rows,economy:summary(gate.state),pairing,listSheet:lists._sheetId??null,lists:Number.isInteger(lists._sheetId)?[]:Object.keys(lists),sheetId:process.env.SHEET_ID},{headers});
+      // Always read the sheet. Omit only the unchanged payload, never the health data.
+      const rowsVersion=mobile && rows ? createHash('sha256').update(JSON.stringify([process.env.SHEET_ID,rows])).digest('hex') : undefined;
+      const rowsUnchanged=!!rowsVersion && new URL(request.url).searchParams.get('rows')===rowsVersion;
+      return Response.json({settings:config.settings,settingsVersion:config.version,queue:queueInfo(rows),clock,health,alarm,rowsVersion,rowsUnchanged,rows:rowsUnchanged?undefined:rows||[],sheetError:!rows,economy:summary(gate.state),pairing,listSheet:lists._sheetId??null,lists:Number.isInteger(lists._sheetId)?[]:Object.keys(lists),sheetId:process.env.SHEET_ID},{headers});
     }
     if(request.method!=='POST') return new Response(null,{status:405,headers});
     const data=JSON.parse(raw);
@@ -120,6 +123,16 @@ export default async function(request,context) {
       if(!await reset(controls()))return new Response(null,{status:400,headers});
     } else if(data.action==='settings') {
       await changeSettings(data);
+    } else if(data.action==='delete-list'){
+      const db=controls(), record=await db.getWithMetadata('lists',{type:'json',consistency:'strong'});
+      const lists=record?.data;
+      if(typeof data.name!=='string' || !record?.etag || !lists || Number.isInteger(lists._sheetId) ||
+        !Object.hasOwn(lists,data.name) || !Array.isArray(lists[data.name]) ||
+        revision(lists[data.name])!==data.revision)throw new ListError('Lista cambiata o trasferita. Aggiorna il pannello.');
+      const next={...lists};
+      delete next[data.name];
+      if(!(await db.setJSON('lists',next,{onlyIfMatch:record.etag})).modified)
+        throw new ListError('Liste cambiate nel frattempo. Aggiorna il pannello.');
     } else if (data.action === 'save-list') {
       const name = typeof data.name === 'string' ? data.name.trim() : '';
       const entries = typeof data.recipients === 'string' ? splitRecipients(data.recipients) : [];
@@ -137,7 +150,7 @@ export default async function(request,context) {
         throw Object.assign(new ListError('Lista cambiata. Riapri la composizione e controlla i destinatari.'),{code:'LIST_CHANGED'});
       const to = data.list && Object.hasOwn(lists, data.list) ? lists[data.list].join('; ')
         : !data.list && typeof data.to === 'string' ? data.to.trim() : '';
-      if(typeof data.date!=='string'||!(parseSheetDate(data.date,timezone)>Date.now()) || !to || to.length>12000
+      if(typeof data.date!=='string'||!(parseSheetDate(data.date,timezone)>Date.now()) || !splitRecipients(to).length || to.length>12000
         || typeof data.text!=='string' || (!data.text.trim() && !data.attachment) || data.text.length>4000) return new Response(null,{status:400,headers});
       let file;
       if (data.attachment) {
@@ -197,7 +210,7 @@ export default async function(request,context) {
             try { ({rows}=await sheet.readMessages()); }
             catch { console.warn('Ritmo: verifica del salvataggio non disponibile'); }
             const found=rows.filter(row=>row.id===id);
-            if(found.length===1 && found[0].date===data.date && found[0].to===to &&
+            if(found.length===1 && parseSheetDate(found[0].date,timezone)===parseSheetDate(data.date,timezone) && found[0].to===to &&
                found[0].text===(poll?.name??data.text) && !found[0].pollError &&
                JSON.stringify(found[0].poll)===JSON.stringify(poll??null)){
               reconciled=true;
@@ -208,7 +221,8 @@ export default async function(request,context) {
       }
       if (!data.requestId && file) await attachmentStore(store('ritmo-attachments'), await sessionKey()).save(id, file);
       if (!reconciled) {
-        try { await sheet.appendMessage({date:data.date,to,text:poll?.name ?? data.text,id,poll}); }
+        const sheetDate=data.date.replace(/^(\d{4})-(\d{2})-(\d{2})[T ]/,'$3/$2/$1 ');
+        try { await sheet.appendMessage({date:sheetDate,to,text:poll?.name ?? data.text,id,poll}); }
         catch(error){
           if(error.notAppended){
             if(releaseRejected && !await releaseRejected())throw error;
@@ -236,5 +250,10 @@ export default async function(request,context) {
       finally{clearTimeout(timer);}
     }
     return Response.json({ok:true,alarmOk,id:savedId,...(reconciled ? {reconciled:true} : {})},{headers});
-  } catch (e) { if(e instanceof ListError)return Response.json({error:e.message,code:e.code},{status:409,headers});return Response.json({error:'Operazione non completata. Controlla lo stato prima di riprovare.'},{status:503,headers}); }
+  } catch (e) {
+    if(e instanceof ListError)return Response.json({error:e.message,code:e.code},{status:409,headers});
+    const status=e?.httpStatus ?? e?.response?.status ?? e?.cause?.httpStatus;
+    console.warn('Ritmo controllo non completato',{method:request.method,elapsedMs:Date.now()-started,
+      status:Number.isInteger(status)?status:0,stage:e?.notAppended?'preparazione':savedId?'sveglia':'operazione'});
+    return Response.json({error:'Operazione non completata. Controlla lo stato prima di riprovare.'},{status:503,headers}); }
 }

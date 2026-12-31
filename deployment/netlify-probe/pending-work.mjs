@@ -1,6 +1,6 @@
 import {timezone} from './sheet-config.mjs';
 import {retiredProbe} from '../../wa-scheduler/src/message-id.js';
-import { haltedStatus, wrongFile, parseSheetDate, splitRecipients } from '../../wa-scheduler/src/util.js';
+import { readDecision, haltedStatus, wrongFile, parseSheetDate, splitRecipients } from '../../wa-scheduler/src/util.js';
 import { isLiveId } from '../../wa-scheduler/src/message-id.js';
 import { parsePollCell } from '../../wa-scheduler/src/poll.js';
 
@@ -19,7 +19,7 @@ export function pendingRows(values,now,dryRun) {
   });
 }
 
-export const hasDecision = value => /^(RICEVUTO|NON RICEVUTO) [a-f0-9]{8}$/.test(String(value??'').trim());
+export const hasDecision = value => Boolean(readDecision(value));
 
 export function needsWork(values,now=Date.now(),dryRun) {
   return values.some(v=> {
@@ -41,7 +41,7 @@ export function needsWork(values,now=Date.now(),dryRun) {
     const warned=String(v[4]??'').startsWith('⚠ ');
     if(!id) {
       if(date===null || !splitRecipients(to).length || !text) return !warned && (dryRun!==false || date===null || date<=now);
-      return dryRun!==false || date<=now;
+      return warned || dryRun!==false || date<=now;
     }
     const action=String(v[6]??'').trim();
     if(wrongFile({action,id}))return !warned;

@@ -139,7 +139,7 @@ test('una pausa tra prenotazione e avvio non riarma righe isolate',async t=>{
 });
 
 test('un cambio modalità non riapre una riga isolata, anche tra lavoro e consuntivo',()=>{
-  const now=Date.now(), rows=[['24/12/2026 00:00','demo','ciao','','','abc']];
+  const now=Date.UTC(2026,11,24), rows=[['24/12/2026 00:00','demo','ciao','','','abc']];
   const live={dryRun:false}, sim={dryRun:true};
   const {key}=plan(rows,live,{},now).batch[0];
   const state={retries:{[key]:{row:2,count:3,next:now}},completed:[key],at:now};
@@ -158,4 +158,28 @@ test('rinvio di una riga manuale appena identificata',async t=>{
     eligible.defer({row:2,batchRow:2,id:'nuovo'});
   });
   assert.deepEqual(r.state().completed,[]);
+});
+
+test('il tempo di compilazione sopravvive al controllo, nessun dato sensibile',async t=>{
+  const r=rig(t);r.cfg.dryRun=false;r.values=[['','privato','']];
+  const start=Date.now();
+  assert.equal(await r.tick(),start+120000);assert.equal(r.jobs.length,0);
+  assert.doesNotMatch(JSON.stringify(r.state()),/privato/);
+  r.advance(1);assert.equal(await r.tick(),start+120000);
+  r.advance(1);await r.tick();assert.equal(r.jobs.length,1);
+});
+test('avviso scritto toglie il tentativo e lascia la prossima sveglia valida',async t=>{
+  const r=rig(t);r.values[0][2]='';
+  await r.tick();await r.run(()=>{r.values[0][4]='⚠ manca il testo'});
+  r.values.push(['24/12/2026 11:00','nome','futuro','','','futuro']);
+  await r.tick();assert.deepEqual(r.state(),{next:Date.now()+600000*60});
+  assert.equal(diagnosis({code:'SHEET_NOTE'}),'NOTA_FOGLIO');
+});
+test('dopo isolamento è ammesso solo il controllo scadenza, una volta',async t=>{
+  const r=rig(t);
+  for(const d of [5,15,30,1]){await r.tick();await r.run(()=>{});r.advance(d)}
+  await r.tick();assert.equal(r.jobs.length,4);r.advance(180);
+  await r.tick();assert.equal(r.jobs.length,5);
+  await r.run(eligible=>assert.equal(eligible.expiryOnly({id:'abc'}),true));
+  await r.tick();assert.equal(r.jobs.length,5);
 });

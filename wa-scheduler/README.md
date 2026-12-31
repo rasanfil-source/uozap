@@ -1,4 +1,4 @@
-# Ritmo · WA Scheduler 2 sul server locale
+# Ritmo · Worker e dashboard sul server locale
 
 Per Netlify e la PWA segui la [guida cloud](../deployment/netlify-probe/README.md). Firestore e il ciclo locale ogni 30 secondi riguardano il worker autonomo. Non avviarlo sul foglio già affidato al cloud.
 
@@ -70,9 +70,9 @@ Firestore offre quote gratuite; non sono una garanzia contrattuale immutabile. I
 
 ## 4. Installazione e primo DRY_RUN
 
-Prima dell'avvio puoi eseguire `npm run preflight`: elenca i requisiti locali mancanti senza effettuare accessi ai servizi. Se i sorgenti sono sincronizzati, imposta `DATA_DIR` e `GOOGLE_KEY_FILE` a percorsi assoluti su disco locale, fuori da OneDrive. Con `DATA_DIR` configurato, tutti i riferimenti a `data/` in questa guida indicano quella cartella effettiva.
+Dopo aver creato e configurato `.env`, esegui `npm run preflight`. Il comando elenca i requisiti locali mancanti senza effettuare accessi ai servizi. Se i sorgenti sono sincronizzati, imposta `DATA_DIR` e `GOOGLE_KEY_FILE` a percorsi assoluti su disco locale, fuori da OneDrive. Con `DATA_DIR` configurato, tutti i riferimenti a `data/` in questa guida indicano quella cartella effettiva.
 
-Su una VM Ubuntu/Linux con Node >=22.16 (preferibilmente una versione LTS aggiornata):
+Su una VM Ubuntu/Linux con Node 22.x dalla 22.16 in poi:
 
 ```bash
 cd ~/wa-scheduler
@@ -83,6 +83,7 @@ cp .env.example .env
 chmod 700 secrets
 chmod 600 .env secrets/service-account.json
 # Modifica .env: SHEET_ID; lascia DRY_RUN=true.
+npm run preflight
 npm run check
 npm test
 npm start
@@ -228,3 +229,10 @@ TEST_REPORT.md        cosa è stato verificato e cosa richiede il tuo account
 Nella stessa connessione il worker locale riusa i nomi già trovati per un massimo di 24 ore. Se un nome manca, il controllo anticipato può avvenire dopo 10 minuti. Riconnessioni e notifiche di modifica richiedono una nuova verifica. In presenza di omonimi usa l'ID del gruppo. La data in Gruppi indica l'ultima riscrittura dell'elenco.
 
 Dalla cartella del worker, esegui `node --env-file=.env scripts/archive-stats.mjs` con la configurazione dell'installazione da esaminare. Su server usa il percorso del file ambiente effettivo. Il comando legge soltanto i registri locali reale e di prova e mostra dimensione in byte, numero di righe, esiti incerti e riprese pendenti. Confronta le misure nel tempo. Il registro conserva l'intero storico e continua a essere scritto integralmente a ogni aggiornamento per mantenere la procedura di ripristino esistente. Non eliminare le righe concluse per liberare spazio.
+
+## Ripresa e migrazione nella 3.3.6
+
+- Riportare una riga completata a DA INVIARE con lo stesso ID e contenuto ripristina l'esito originale. Per un nuovo invio intenzionale crea una riga con ID vuoto.
+- Dopo un errore temporaneo di ricerca il worker locale attende 1, 2, 4, 8 e poi 16 minuti fra i tentativi, rispettando intervallo di controllo e ritardo massimo. Il registro conserva l'attesa anche al riavvio. È possibile correggere un errore prima dell'invio quando il registro lo consente. Un nome già risolto resta associato allo stesso indirizzo.
+- Dopo un esito incerto controlla la chat. Solo dopo la verifica scrivi in G `RICEVUTO` o `NON RICEVUTO` seguito da uno spazio e dal codice attuale di otto cifre esadecimali. Sono ammesse anche lettere minuscole e maiuscole miste.
+- Lascia vuoto `GOOGLE_PROJECT_ID` per usare il progetto della chiave. Quando rilasci la proprietà del foglio, il programma verifica prima l'assegnazione su Firestore. Una dashboard ancora aperta in un'installazione disattivata rifiuta le modifiche. Se la risposta di rilascio si perde, verifica la proprietà prima di riattivare un'installazione.

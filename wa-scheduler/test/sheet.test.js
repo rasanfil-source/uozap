@@ -310,3 +310,14 @@ test('la scheda Gruppi resta leggibile se la sostituzione viene rifiutata',async
   await assert.rejects(sheet.writeGroups([{id:'2',subject:'Nuovo'}],'oggi'),/rifiutato/);
   assert.equal(cleared,false);
 });
+
+test('pannello sincrono non attende un minuto per quota remota o locale',async()=>{
+  const sheet=new GoogleSheet({interactive:true,sheetId:'test',tabs:{messages:'Messaggi'}},{},{credentialsJson:'{}'});
+  let calls=0;
+  sheet.budget.wait=()=>assert.fail('attesa nella richiesta sincrona');
+  sheet.api.spreadsheets.values.get=async()=>{calls++;throw Object.assign(Error('quota'),{response:{status:429}})};
+  await assert.rejects(sheet.get('id'),{httpStatus:429});
+  sheet.budget.calls.read=Array(48).fill(Date.now());
+  await assert.rejects(sheet.get('id'),{httpStatus:429});
+  assert.equal(calls,1);
+});

@@ -26,7 +26,7 @@ async function api(data) {
     'Servizio non disponibile. Prima di ripetere una modifica, controlla il foglio.');
   return r.json();
 }
-function formatDate(value){if(typeof value!=='number')return value;const d=new Date(Date.UTC(1899,11,30)+Math.round(value*86400000));return new Intl.DateTimeFormat('it-IT',{dateStyle:'short',timeStyle:'short',timeZone:'UTC'}).format(d);}
+function formatDate(value){if(typeof value!=='number')return String(value??'').replace(/^(\d{4})-(\d{2})-(\d{2})[T ]/,'$3/$2/$1 ');const d=new Date(Date.UTC(1899,11,30)+Math.round(value*86400000));return new Intl.DateTimeFormat('it-IT',{dateStyle:'short',timeStyle:'short',timeZone:'UTC'}).format(d);}
 function showEconomy(data){
   const g=data.economy;
   const migrated=Number.isInteger(data.listSheet);
@@ -50,6 +50,7 @@ function showEconomy(data){
     for(const retry of g.waiting||[])lines.push('Riga '+retry.row+' · tentativo '+retry.count+' di 3 alle '+new Date(retry.next).toLocaleTimeString('it-IT',{timeZone:'Europe/Rome'}));
     if(g.isolated?.length)lines.push('Tentativi esauriti per le righe '+g.isolated.join(', ')+'. Le altre restano attive. Controlla il foglio prima di riattivare.');
     if(g.reason==='PRENOTAZIONE_FOGLIO')lines.push('Scrittura di IN INVIO non confermata. Controlla la riga e i tentativi prima di riprogrammare.');
+    if(g.reason==='NOTA_FOGLIO')lines.push('Annotazione non salvata. Controlla i dati della riga.');
     if(g.reason==='ESITO_FOGLIO')lines.push('Esito salvato nel registro. Verifica la consegna prima di riprogrammare.');
     if(g.reason==='RIGHE_INVARIATE')lines.push('Nessun avanzamento sul foglio. Controlla Stato, Esito e Azione.');
     if(g.reason && g.failures)lines.push(g.reason+' · '+g.failures+' tentativi falliti');
@@ -74,7 +75,34 @@ function lateClock(data){
   return !data.settings.paused && !data.economy?.stop &&
     (!data.clock?.at || Date.now()-data.clock.at>(2*interval+(interval===1?1:5))*60000);
 }
-function render(data){state=data;$('compose').disabled=false;const cfg=data.settings;$('sheet').href=`https://docs.google.com/spreadsheets/d/${encodeURIComponent(data.sheetId)}/edit`;$('pending').textContent=data.rows.filter(v=>v.slice(0,3).some(x=>String(x??'').trim())&&['','DA INVIARE','IN INVIO'].includes(statusOf(v))).length;$('sent').textContent=data.rows.filter(v=>statusOf(v)==='INVIATO').length;$('mode').textContent=cfg.paused?'In pausa':cfg.dryRun?'Simulazione attiva':'Invii automatici';const last=data.clock?.at;$('clock').textContent=last?`Ultimo controllo: ${new Intl.DateTimeFormat('it-IT',{timeStyle:'short',timeZone:'Europe/Rome'}).format(last)}`:'Timer non ancora verificato';if(lateClock(data))$('clock').textContent='Ultimo controllo in ritardo. Verifica il timer.';$('delivery').value=cfg.dryRun?'simulation':'live';$('pause').disabled=false;$('pause').textContent=cfg.paused?'Riprendi programmazione':'Metti in pausa';$('health').textContent=data.health?.at && Date.now()-data.health.at>=86400000?'Verifica WhatsApp da aggiornare. Ultimo esito registrato · '+(data.health.message||'sconosciuto'):data.health?.message||'Nessuna verifica recente';if($('rows')){$('rows').textContent='';const rows=data.rows.filter(v=>v[0]||v[1]||v[2]).slice(-40).reverse();$('empty').hidden=rows.length>0;for(const v of rows){const tr=document.createElement('tr');let message=v[2]??'';if(v[7])try{message=`Sondaggio: ${JSON.parse(v[7]).name}`;}catch{}for(const text of [formatDate(v[0]),v[1],message]){const td=document.createElement('td'),span=document.createElement('span');span.textContent=text??'';span.className='preview';span.title=text??'';td.append(span);tr.append(td);}const td=document.createElement('td'),badge=document.createElement('span');const raw=statusOf(v);
+function render(data){state=data;$('compose').disabled=false;const cfg=data.settings;$('sheet').href=`https://docs.google.com/spreadsheets/d/${encodeURIComponent(data.sheetId)}/edit`;$('pending').textContent=data.queue?.count ?? data.rows.filter(v=>v.slice(0,3).some(x=>String(x??'').trim())&&['','DA INVIARE','IN INVIO'].includes(statusOf(v))).length;$('sent').textContent=data.rows.filter(v=>statusOf(v)==='INVIATO').length;$('mode').textContent=cfg.paused?'In pausa':cfg.dryRun?'Simulazione attiva':'Invii automatici';const last=data.clock?.at;$('clock').textContent=last?`Ultimo controllo: ${new Intl.DateTimeFormat('it-IT',{timeStyle:'short',timeZone:'Europe/Rome'}).format(last)}`:'Timer non ancora verificato';if(lateClock(data))$('clock').textContent='Ultimo controllo in ritardo. Verifica il timer.';$('delivery').value=cfg.dryRun?'simulation':'live';$('pause').disabled=false;$('pause').textContent=cfg.paused?'Riprendi programmazione':'Metti in pausa';$('health').textContent=data.health?.at && Date.now()-data.health.at>=86400000?'Verifica WhatsApp da aggiornare. Ultimo esito registrato · '+(data.health.message||'sconosciuto'):data.health?.message||'Nessuna verifica recente';renderRows(data);renderConnection(data);
+}
+let parseDate, page=0;
+const pageSize=40;
+const paging=document.createElement('div');
+paging.className='section-head';
+const previousPage=document.createElement('button'),nextPage=document.createElement('button'),counter=document.createElement('span');
+previousPage.textContent='Precedenti';nextPage.textContent='Successivi';
+previousPage.className=nextPage.className='subtle';
+previousPage.onclick=()=>{page--;renderRows(state)};
+nextPage.onclick=()=>{page++;renderRows(state)};
+counter.setAttribute('aria-live','polite');
+paging.append(previousPage,counter,nextPage);
+$('messaggi').append(paging);
+function renderRows(data){
+  const all=data.rows.filter(v=>v[0]||v[1]||v[2]).map(v=>({
+    v,active:['','DA INVIARE','IN INVIO','DA VERIFICARE'].includes(statusOf(v)),
+    when:parseDate(v[0],'Europe/Rome')??0
+  }));
+  all.sort((a,b)=>Number(b.active)-Number(a.active)||(a.active?a.when-b.when:b.when-a.when));
+  const pages=Math.max(1,Math.ceil(all.length/pageSize));
+  page=Math.max(0,Math.min(page,pages-1));
+  paging.hidden=pages<=1;previousPage.disabled=page===0;nextPage.disabled=page===pages-1;
+  counter.textContent='Pagina '+(page+1)+' di '+pages;
+  $('rows').textContent='';
+  const rows=all.slice(page*pageSize,(page+1)*pageSize).map(item=>item.v);
+  $('empty').hidden=rows.length>0;
+  for(const v of rows){const tr=document.createElement('tr');let message=v[2]??'';if(v[7])try{message=`Sondaggio: ${JSON.parse(v[7]).name}`;}catch{}for(const text of [formatDate(v[0]),v[1],message]){const td=document.createElement('td'),span=document.createElement('span');span.textContent=text??'';span.className='preview';span.title=text??'';td.append(span);tr.append(td);}const td=document.createElement('td'),badge=document.createElement('span');const raw=statusOf(v);
       const pending=!raw || raw==='DA INVIARE';
       const status=pending && String(v[4]||'').startsWith('⚠')?'DA CONTROLLARE':
         pending && /^(?:file-|poll-)?[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}-sim$/i.test(v[5])?'SIMULAZIONE PROGRAMMATA':
@@ -85,7 +113,7 @@ function render(data){state=data;$('compose').disabled=false;const cfg=data.sett
           details.append(summary,document.createTextNode(String(v[4])));
           td.append(details);
         }
-        tr.append(td);$('rows').append(tr);} } renderConnection(data);
+        tr.append(td);$('rows').append(tr);}
 }
 let qrTimer;
 function renderConnection(data){
@@ -126,6 +154,7 @@ async function refresh(recentPairing){
   const token=++generation;
   try{
     const data=await api();
+    parseDate ??= (await import('./app/scheduler-utils.js')).parseSheetDate;
     if(token!==generation)return;
     $('delivery').disabled=false;
     if(recentPairing?.at>(data.pairing?.at??0))data.pairing=recentPairing;
@@ -242,7 +271,35 @@ $('compose').after(listButton);
 const importDialog = document.createElement('dialog');
 importDialog.innerHTML = '<form><h2>Importa lista di distribuzione</h2><label for="list-name">Nome lista</label><input id="list-name" required maxlength="60"><label for="list-numbers">Massimo 256 numeri con prefisso internazionale, uno per riga</label><textarea id="list-numbers" rows="8" required></textarea><p class="hint">Salvare lo stesso nome sostituisce la lista per i nuovi messaggi.</p><button class="primary">Salva lista</button><button type="button" class="subtle">Chiudi</button><p role="status"></p></form>';
 document.body.append(importDialog);
-listButton.onclick = () => importDialog.showModal();
+const removeList=document.createElement('button');
+removeList.type='button';removeList.className='subtle';removeList.textContent='Elimina lista salvata';
+const oldLists=document.createElement('select');
+oldLists.setAttribute('aria-label','Lista da eliminare');
+importDialog.querySelector('form').append(oldLists,removeList);
+listButton.onclick=async()=>{
+  oldLists.hidden=removeList.hidden=true;
+  oldLists.replaceChildren();
+  importDialog.querySelector('[role=status]').textContent='';
+  importDialog.showModal();
+  if(!state?.lists?.length)return;
+  try {
+    const {catalog}=await api({action:'catalog'});
+    for(const entry of catalog){
+      const option=new Option(entry.name,entry.name);option.dataset.revision=entry.revision;oldLists.add(option);
+    }
+    oldLists.hidden=removeList.hidden=!catalog.length;
+  }catch(error){importDialog.querySelector('[role=status]').textContent=error.message}
+};
+removeList.onclick=async()=>{
+  const entry=oldLists.selectedOptions[0];
+  if(!entry || !confirm('Eliminare la lista «'+entry.value+'»? Le programmazioni già salvate resteranno invariate.'))return;
+  removeList.disabled=true;
+  try{
+    await api({action:'delete-list',name:entry.value,revision:entry.dataset.revision});
+    importDialog.close();await refresh();alertMessage('Lista eliminata.');
+  }catch(error){importDialog.querySelector('[role=status]').textContent=error.message}
+  finally{removeList.disabled=false}
+};
 importDialog.querySelector('[type=button]').onclick = () => importDialog.close();
 importDialog.querySelector('form').onsubmit = async event => {
   event.preventDefault();

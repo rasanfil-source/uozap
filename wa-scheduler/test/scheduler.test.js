@@ -827,3 +827,77 @@ test('diagnosi per posizione senza testo, numeri o eccezioni grezze, riprova sol
   assert.deepEqual(wa.sent.map(x=>x.jid),['1@g.us','2@g.us']);
   assert.equal(r.status,'INVIATO');
 });
+
+for(const minutes of [29,181])test('riapertura dopo '+minutes+' minuti conserva ora ed esito originali anche offline',async()=>{
+  const {sched,sheet,wa,cfg,clock,state}=setup([{...manual,id:'history',date:'17/11/2026 10:00',to:'1@g.us;2@g.us'}]);
+  cfg.maxLateMs=180*60000;cfg.eligible=()=>true;
+  await sched.tick();
+  const r=sheet.rows[0], note=r.note, stored=state.get(r.id);
+  assert.equal(r.status,'INVIATO');
+  r.status='DA INVIARE';r.note='';clock.t+=minutes*60000;wa.ready=false;
+  await sched.tick();
+  assert.equal(r.status,'INVIATO');assert.equal(r.note,note);assert.equal(wa.sent.length,2);
+  assert.deepEqual(state.get(r.id),stored);
+  r.status='DA INVIARE';r.text+=' cambiato';wa.ready=true;
+  await sched.tick();assert.equal(r.status,'BLOCCATO');assert.equal(wa.sent.length,2);
+  assert.equal(state.get(r.id).finalNote,note);
+});
+for(const partial of [false,true])test('modifica dopo errore di ricerca, invio parziale '+partial,async()=>{
+  const {sched,sheet,wa,cfg}=setup([{...manual,id:'correzione',to:partial?'1@g.us;Gruppo':'Gruppo'}]);
+  cfg.eligible=()=>true;
+  wa.findGroups=async()=>{throw Object.assign(Error('rete'),{code:'ETIMEDOUT'})};
+  await sched.tick();const r=sheet.rows[0];assert.equal(r.status,'DA INVIARE');
+  r.text='corretto';wa.findGroups=async()=>[{id:'2@g.us'}];
+  await sched.tick();assert.equal(r.status,partial?'BLOCCATO':'INVIATO');assert.equal(wa.sent.length,1);
+  if(!partial)assert.equal(wa.sent[0].text,'corretto');
+});
+test('una decisione con maiuscole miste è verificata con il codice attuale',async()=>{
+  const {sched,sheet,wa,state}=setup([{...manual,id:'case',to:'1@g.us'}]);
+  wa.uncertainFor.add('1@g.us');await sched.tick();
+  state.set('case',{decisionCode:'abcdef12'});
+  sheet.rows[0].action=' Ricevuto ABCDEF12 ';await sched.tick();
+  assert.equal(sheet.rows[0].status,'INVIATO');assert.equal(wa.sent.length,0);
+});
+for(const failure of ['throw','false'])test('annotazione mancante non equivale a consegna incerta '+failure,async()=>{
+  const {sched,sheet,wa,cfg}=setup([{...manual,id:'note',date:'errata'}]);
+  cfg.reportClaimFailures=true;
+  sheet.update=async()=>{if(failure==='throw')throw Error('offline');return false};
+  await assert.rejects(sched.tick(),{code:'SHEET_NOTE'});assert.equal(wa.sent.length,0);
+});
+
+test('worker locale applica attesa progressiva durevole solo prima del trasporto',async()=>{
+  const {sched,sheet,wa,cfg,clock,state}=setup([{...manual,id:'ritardo',to:'Gruppo'}]);
+  cfg.pollMs=30000;let attempts=0;
+  wa.findGroups=async()=>{attempts++;throw Object.assign(Error('rete'),{code:'ETIMEDOUT'})};
+  await sched.tick();assert.equal(state.get('ritardo').retryAt,clock.t+60000);
+  clock.t+=30000;await sched.tick();assert.equal(attempts,1);
+  clock.t+=30000;await sched.tick();assert.equal(attempts,2);
+  assert.equal(state.get('ritardo').retryAt,clock.t+120000);
+  wa.findGroups=async()=>[{id:'1@g.us'}];clock.t+=120000;
+  await sched.tick();assert.equal(sheet.rows[0].status,'INVIATO');
+});
+
+test('una correzione non autorizza il cambio di indirizzo di un nome già risolto',async()=>{
+  const {sched,sheet,wa,cfg}=setup([{...manual,id:'rubrica',to:'Gruppo'}]);
+  cfg.eligible=()=>true;
+  wa.findGroups=async()=>[{id:'1@g.us'}];
+  const send=wa.sendText.bind(wa);
+  wa.sendText=async()=>{throw Object.assign(Error('offline'),{definitelyNotSent:true})};
+  await sched.tick();
+  assert.equal(sheet.rows[0].status,'DA INVIARE');
+  sheet.rows[0].text='corretto';
+  wa.sendText=send;wa.findGroups=async()=>[{id:'2@g.us'}];
+  await sched.tick();
+  assert.equal(wa.sent.length,0);
+  assert.match(sheet.rows[0].note,/destinatario diverso/);
+});
+
+test('ricerca fallita prima dell’aggiornamento senza destinatari già risolti',async()=>{
+  const {sched,sheet,wa,cfg,state}=setup([{...manual,id:'legacy',to:'Gruppo'}]);
+  cfg.eligible=()=>true;
+  wa.findGroups=async()=>{throw Object.assign(Error('rete'),{code:'ETIMEDOUT'})};
+  await sched.tick();state.set('legacy',{editable:undefined});
+  sheet.rows[0].text='nuovo';wa.findGroups=async()=>[{id:'1@g.us'}];
+  await sched.tick();
+  assert.equal(wa.sent.length,1);assert.equal(wa.sent[0].text,'nuovo');
+});

@@ -1,3 +1,12 @@
+# 3.3.6 · candidata del 31 dicembre 2026
+
+- Fase 26. Ripristino dello storico originale, correzioni prima del trasporto e controllo della proprietà prima del rilascio del foglio.
+- Fase 27. Attesa di compilazione, note e decisioni manuali, scadenza delle righe isolate senza nuovi invii.
+- Fase 28. Calendario e attività locali, paginazione del pannello, gestione delle liste precedenti alla migrazione e installazione ripetibile dopo errore di npm.
+- Fase 29. Aggiornamenti PWA più leggeri, attese progressive locali, gestione della quota nelle richieste interattive e prova sugli allegati.
+- Fase 30. Raggruppamento delle scritture concorrenti di sessione e separazione della simulazione dal client WhatsApp locale.
+- Fase 31. Controlli di regressione, Chromium, installazione simulata e documentazione della candidata. GAS e verifica ogni mezz'ora invariati.
+
 # 3.3.5 · candidata del 31 dicembre 2026
 
 - Fase 23. Codice della dashboard escluso dai log. Compatibilità con le colonne H esplicitamente destinate ad appunti e rifiuto dei sondaggi su colonne occupate. Diagnosi dei tentativi per posizione del destinatario.

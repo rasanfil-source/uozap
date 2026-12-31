@@ -221,6 +221,13 @@ test('PWA → pannello → sveglia GAS → coda → Fogli → WhatsApp simulato 
   await assert.rejects(request({action:'add',list:'rimossa',revision:'x'}),/revision/);
   const view=await request();
   assert.ok(view.settingsVersion);
+  assert.match(view.rowsVersion,/^[a-f0-9]{64}$/);
+  assert.equal((await request(undefined,view)).rows,view.rows);
+  rows.push(['01/01/2027 15:05','Mario','modifica esterna']);
+  const freshRows=await request(undefined,view);
+  assert.notEqual(freshRows.rowsVersion,view.rowsVersion);
+  assert.equal(freshRows.rows[0][2],'modifica esterna');
+  rows.pop();
   await assert.rejects(request({action:'add',date:'2026-12-30 07:46',text:'vecchio',to:'Me stesso',settingsVersion:'old'}),/conflict/);
   const survey={action:'add',date:'2026-12-30 07:46',to:'Me stesso',text:'Quando?',poll:{values:['A','B']}};
   for(let i=0;i<2;i++){
@@ -248,6 +255,7 @@ test('PWA → pannello → sveglia GAS → coda → Fogli → WhatsApp simulato 
   await assert.rejects(send('07:46','prova'),/unavailable/);
   fail.lost=false;
   assert.equal(rows.length,1);
+  assert.equal(rows[0][0],'30/12/2026 07:46');
   assert.deepEqual(await send('07:46','prova'),{alarmOk:true});
   assert.equal(lastPost.headers.get('x-ritmo-add'),retryKey);
   const confirmed=await panel(lastPost.clone());

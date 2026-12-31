@@ -5,6 +5,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { loadConfig, requireSheet } from './config.js';
+import { acquireLock } from './lock.js';
 import { State } from './state.js';
 import { safeContactName, parseSheetDate, splitRecipients, formatLocal } from './util.js';
 
@@ -166,7 +167,14 @@ export async function createDashboard({ cfg = loadConfig(), demo = false, sheet:
         }
         cache = null; return { ok: true };
       };
-      const work = mutation.then(apply); mutation = work.catch(() => {});
+      const work = mutation.then(async()=>{
+        if (demo) return apply();
+        const release=acquireLock(path.join(cfg.dataDir,'dashboard-write.sqlite'));
+        try {
+          if (fs.existsSync(path.join(cfg.dataDir,'retired.json'))) throw Error('Installazione disattivata per migrazione. Scrittura bloccata.');
+          return await apply();
+        } finally { release(); }
+      }); mutation = work.catch(() => {});
       json(res, 200, await work);
     } catch (e) { json(res, 400, { error: e.message }); }
   });

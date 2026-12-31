@@ -21,8 +21,8 @@ done
 }
 command -v npm >/dev/null
 command -v runuser >/dev/null
-for existing in /opt/ritmo/package.json /etc/ritmo/ritmo.env /var/lib/ritmo/installation.json; do
-  if [[ -e $existing ]]; then
+for existing in /opt/ritmo /etc/ritmo/ritmo.env /var/lib/ritmo/installation.json; do
+  if [[ -e $existing || -L $existing ]]; then
     echo "Installazione esistente ($existing): fermo tutto per non sovrascrivere dati o configurazioni." >&2
     exit 1
   fi
@@ -33,16 +33,18 @@ fi
 [[ $(id -u ritmo) -ne 0 ]] || { echo 'Utente ritmo non valido.' >&2; exit 1; }
 install -d -o root -g ritmo -m 0750 /etc/ritmo
 install -d -o ritmo -g ritmo -m 0700 /var/lib/ritmo
-install -d -o ritmo -g ritmo -m 0750 /opt/ritmo
+# Only promote a checked tree. An interrupted install leaves the destination free.
+stage=$(mktemp -d /opt/ritmo-stage.XXXXXXXX)
+trap 'rm -rf -- "$stage"' EXIT
 for directory in src scripts web test; do
-  cp -R -- "$source_dir/$directory" /opt/ritmo/
+  cp -R -- "$source_dir/$directory" "$stage/"
 done
 for file in package.json package-lock.json ritmo-demo.html; do
-  install -o ritmo -g ritmo -m 0640 "$source_dir/$file" "/opt/ritmo/$file"
+  install -o ritmo -g ritmo -m 0640 "$source_dir/$file" "$stage/$file"
 done
-chown -R ritmo:ritmo /opt/ritmo
+chown -R ritmo:ritmo "$stage"
 (
-  cd /opt/ritmo
+  cd "$stage"
   cache=$(mktemp -d)
   trap 'rm -rf -- "$cache"' EXIT
   chown ritmo:ritmo "$cache"
@@ -50,8 +52,10 @@ chown -R ritmo:ritmo /opt/ritmo
   runuser -u ritmo -- /usr/bin/node scripts/check.mjs
   runuser -u ritmo -- /usr/bin/node --test --test-timeout=20000 test/*.test.js
 )
-chown -R root:ritmo /opt/ritmo
-chmod -R u=rwX,g=rX,o= /opt/ritmo
+chown -R root:ritmo "$stage"
+chmod -R u=rwX,g=rX,o= "$stage"
+mv -T -- "$stage" /opt/ritmo
+trap - EXIT
 install -o root -g ritmo -m 0640 "$bundle_dir/server.env.example" /etc/ritmo/ritmo.env
 install -o root -g root -m 0644 "$bundle_dir/ritmo-worker.service" /etc/systemd/system/ritmo-worker.service
 install -o root -g root -m 0644 "$bundle_dir/ritmo-dashboard.service" /etc/systemd/system/ritmo-dashboard.service

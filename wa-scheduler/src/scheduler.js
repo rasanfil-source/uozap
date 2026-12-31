@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { normalizePoll } from './poll.js';
 import { retiredProbe, isLiveId, isSimulationId, messageId } from './message-id.js';
-import { haltedStatus, wrongFile, shortNumericName as numericName, formatLocal, looksLikePhone, normalizePhone, norm, parseSheetDate, randBetween, sleep as realSleep, splitRecipients } from './util.js';
+import { readDecision, haltedStatus, wrongFile, shortNumericName as numericName, formatLocal, looksLikePhone, normalizePhone, norm, parseSheetDate, randBetween, sleep as realSleep, splitRecipients } from './util.js';
 
 const halted = r => haltedStatus(r.status);
 const transientLookup = e => ['ETIMEDOUT','ECONNRESET','EAI_AGAIN','ENETUNREACH'].includes(e.code)
@@ -49,22 +49,29 @@ export class Scheduler {
     this.running = true;
     this.sentInTick = false;
     this.writeFailed = false;
+    this.noteFailed = false;
     try {
       await this.#tick();
       if (this.writeFailed && this.cfg.reportClaimFailures) {
         throw Object.assign(new Error('Esito non registrato sul foglio'), { code: 'SHEET_RESULT' });
       }
+      if (this.noteFailed && this.cfg.reportClaimFailures)
+        throw Object.assign(Error('Annotazione non salvata sul foglio'),{code:'SHEET_NOTE'});
     } finally { this.running = false; }
   }
 
   // Only sheet operations on a single row are isolated. Journal and lease
   // failures must still abort the entire tick.
-  async #rowWrite(operation) {
-    try { return await operation(); }
+  async #rowWrite(operation, annotation=false) {
+    try {
+      const result=await operation();
+      if (annotation && result===false) this.noteFailed=true;
+      return result;
+    }
     catch (error) {
       const status = error.httpStatus ?? error.response?.status ?? error.code;
       if (error.fatal || status === 401 || status === 429 || status >= 500) throw error;
-      this.writeFailed = true;
+      if (annotation) this.noteFailed=true; else this.writeFailed = true;
       this.log.warn('Scrittura riga fallita. Proseguo con le altre righe.');
       return false;
     }
@@ -105,7 +112,7 @@ export class Scheduler {
       if (counts.get(r.id) > 1) {
         const note = '⚠ ID duplicato: verifica la copia. Per gli allegati crea un nuovo messaggio con il file.';
         if (PENDING.has(statusOf(r)) && r.note !== note)
-          await this.#rowWrite(() => this.sheet.annotate?.(r.row, note, r.id));
+          await this.#rowWrite(() => this.sheet.annotate?.(r.row, note, r.id),true);
         this.log.warn(`ID duplicato ${r.id}: nessuna delle copie viene inviata.`);
         continue;
       }
@@ -155,6 +162,13 @@ export class Scheduler {
         await this.#process({ ...r, when, recipients: splitRecipients(r.to) }, true);
         continue;
       }
+      if (this.cfg.eligible?.expiryOnly?.(r)) {
+        // A more recent manual decision can move the actual expiry forward.
+        this.cfg.eligible.defer?.(r);
+        continue;
+      }
+      if (!this.cfg.eligible && previous?.retryAt>this.now() &&
+          previous.finalStatus==='DA INVIARE' && previous.fingerprint===fingerprint(r,this.cfg.timezone)) continue;
       due.push({ ...r, when, recipients: splitRecipients(r.to) });
     }
     if (!due.length || this.stopping || !this.wa.isReady()) return;
@@ -189,7 +203,7 @@ export class Scheduler {
 
   async #note(r, note) {
     if (r.note === note) return;
-    if (await this.#rowWrite(() => this.sheet.update(r.id, { note }, r))) r.note = note;
+    if (await this.#rowWrite(() => this.sheet.update(r.id, { note }, r),true)) r.note = note;
   }
 
   // The operator owns the status. Replace only the matching reservation note.
@@ -217,6 +231,18 @@ export class Scheduler {
     // A previous technical stop must never undo a cancellation or a terminal state.
     if (statusOf(r)==='BLOCCATO') return false;
     if (st?.resumePending && !['IN INVIO','DA VERIFICARE','DA INVIARE',''].includes(statusOf(r))) return false;
+    // A user resetting only the sheet status cannot change the delivery time.
+    if (PENDING.has(statusOf(r)) && !st?.inflight && !st?.inflightJid && st?.fingerprint &&
+        st.finalStatus===(this.cfg.dryRun?'SIMULATO':'INVIATO')) {
+      const recipients=splitRecipients(r.to);
+      if (st.fingerprint!==fingerprint(r,this.cfg.timezone) || r.pollError || wrongFile(r) ||
+          !recipients.length || !recipients.every(rec=>Object.hasOwn(st.sent||{},rec) && st.sent[rec])) {
+        await this.#changedResult(r,st);
+      } else {
+        await this.#writeResult(r,st.finalStatus,st.finalNote || 'Esito già registrato.');
+      }
+      return false;
+    }
     if (st?.inflight && st.finalStatus !== 'DA VERIFICARE') {
       st = { ...st, finalStatus: 'DA VERIFICARE', decisionCode: st.decisionCode || crypto.randomBytes(4).toString('hex') };
       await this.state.set(r.id, st);
@@ -231,11 +257,11 @@ export class Scheduler {
     if (st?.finalStatus === 'DA VERIFICARE') {
       if (!st.decisionCode) { st.decisionCode = crypto.randomBytes(4).toString('hex'); await this.state.set(r.id, st); }
       const action = String(r.action || '').trim();
-      const match = action.match(/^(RICEVUTO|NON RICEVUTO) ([a-f0-9]{8})$/);
-      if (statusOf(r) === 'DA VERIFICARE' && match && match[2] === st.decisionCode && st.inflight && st.inflightJid) {
+      const match = readDecision(action);
+      if (statusOf(r) === 'DA VERIFICARE' && match && match.code === st.decisionCode && st.inflight && st.inflightJid) {
         const sent = Object.assign(Object.create(null), st.sent);
         const jids = { ...st.jids };
-        if (match[1] === 'RICEVUTO') {
+        if (match.verb === 'RICEVUTO') {
           sent[st.inflight] = `Confermato manualmente il ${formatLocal(this.now(), this.cfg.timezone)}`;
           if (st.inflightJid) jids[st.inflightJid] = st.inflight;
         }
@@ -328,14 +354,20 @@ export class Scheduler {
     const tz = this.cfg.timezone;
     const prev = await this.state.get(r.id) || {};
     const fp = fingerprint(r, tz);
-    // Only a pending row with a bare reservation can accept an edit.
+    // Allow edits after a bare reservation or a recorded safe failure without any sends.
     // Once transport starts the reservation is cleared atomically with inflight.
     const unstarted = prev.version === 3 && prev.reservation?.token &&
       prev.reservation.dryRun === this.cfg.dryRun && !prev.inflight && !prev.inflightJid &&
       !prev.finalStatus && !prev.decisionCode && !prev.decisions?.length && !prev.resumePending &&
       !Object.keys(prev.sent || {}).length && !Object.keys(prev.jids || {}).length &&
       !Object.keys(prev.labels || {}).length && PENDING.has(statusOf(r));
-    if (prev.fingerprint && prev.fingerprint !== fp && !unstarted) {
+    const safeLegacyRetry = prev.editable===undefined && prev.finalStatus==='DA INVIARE' &&
+      !prev.reservation && !prev.ackError && !Object.keys(prev.labels||{}).length;
+    const editable = prev.version===3 && (prev.editable===true || safeLegacyRetry) &&
+      ['DA INVIARE','ERRORE'].includes(prev.finalStatus) && !prev.inflight && !prev.inflightJid &&
+      !prev.decisionCode && !prev.decisions?.length && !prev.resumePending && !prev.resumeAt &&
+      !Object.keys(prev.sent||{}).length && !Object.keys(prev.jids||{}).length;
+    if (prev.fingerprint && prev.fingerprint !== fp && !unstarted && !editable) {
       await this.#finish(r, 'BLOCCATO', 'Contenuto, destinatari o data cambiati dopo la prenotazione: crea una NUOVA riga con ID vuoto. Il vecchio ID conserva lo storico.');
       return;
     }
@@ -352,13 +384,14 @@ export class Scheduler {
     if (r.scope) r.scope.token = token;
     const sent = Object.assign(Object.create(null), prev.sent);
     const jids = Object.fromEntries(Object.entries(prev.jids || {}).filter(([, rec]) => sent[rec]));
+    // An edit to the text cannot authorize a different address for the same name.
     const labels = Object.assign(Object.create(null), prev.labels);
     try {
       // GoogleSheet.update already verifies the ID and the bound row before writing.
       const latest = this.sheet.verifiesClaims ? r : await this.sheet.get(r.id);
       if (!latest || wrongFile(latest) || !PENDING.has(statusOf(latest)) ||
           (latest.text !== undefined && fingerprint(latest, tz) !== fp)) return false;
-      await this.state.set(r.id, { version: 3, fingerprint: fp, claimedAt: this.now(), sent, jids, labels,
+      await this.state.set(r.id, { version: 3, editable:false, fingerprint: fp, claimedAt: this.now(), sent, jids, labels,
         reservation,
         inflight: null, inflightJid: null, finalStatus: null, finalNote: null });
       if (!(await this.sheet.update(r.id, { status: 'IN INVIO', note: token }, r, r.scope))) throw Error('Riga non aggiornata');
@@ -501,7 +534,7 @@ export class Scheduler {
       this.log.retry?.(Object.fromEntries([...grouped].map(([key,positions])=>[key,positions.length])));
       const details=[...grouped].map(([key,positions])=>
         positions.join(', ')+' — '+(retryReasons[key] || 'non tentato')).join(' · ');
-      const next=this.cfg.eligible ? 'Verifica i tentativi nel pannello Ritmo.' : 'Nuova verifica al prossimo ciclo.';
+      const next=this.cfg.eligible ? 'Verifica i tentativi nel pannello Ritmo.' : 'Nuova verifica automatica entro il limite di ritardo.';
       await this.#finish(r, 'DA INVIARE', 'Mancanti per posizione in elenco: '+details+'. '+next);
       return;
     }
@@ -520,7 +553,14 @@ export class Scheduler {
     return current.text === undefined || fingerprint(current, this.cfg.timezone) === fingerprint(r, this.cfg.timezone);
   }
   async #finish(r, status, note) {
-    await this.state.set(r.id, { reservation: null, finalStatus: status, finalNote: note });
+    // These results are reached only before transport or after a definite refusal.
+    // The edit gate also checks the persisted delivery and decision history.
+    const editable=status==='DA INVIARE' || status==='ERRORE';
+    const localRetry = status==='DA INVIARE' && !this.cfg.eligible && this.cfg.pollMs;
+    const retryCount=localRetry ? Math.min(5,1+((await this.state.get(r.id))?.retryCount||0)) : 0;
+    const retryAt=localRetry ? this.now()+Math.max(this.cfg.pollMs,60000*2**(retryCount-1)) : null;
+    await this.state.set(r.id, { reservation: null, finalStatus: status, finalNote: note, editable,
+      ...(this.cfg.eligible?{}:{retryCount,retryAt}) });
     await this.#writeResult(r, status, note);
   }
   async #changedResult(row, st) {

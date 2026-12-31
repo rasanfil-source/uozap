@@ -177,3 +177,8 @@ export function makeLogger(timeZone = 'Europe/Rome') {
     error: (m, e) => line('ERR', m, e),
   };
 }
+
+export function readDecision(value) {
+  const match=String(value??'').trim().match(/^(RICEVUTO|NON RICEVUTO) ([a-f0-9]{8})$/i);
+  return match && {verb:match[1].toUpperCase(),code:match[2].toLowerCase()};
+}

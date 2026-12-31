@@ -29,7 +29,7 @@ Puoi scrivere durante una pausa. Alla ripresa conta l’orario originale. Ogni c
 
 ## Foglio e recupero
 
-Il pannello mostra le ultime 40 righe compilate. Per il controllo completo apri il foglio. Mantieni le schede `Messaggi`, `Rubrica` e `Gruppi`. Per una riga di testo manuale usa solo A (data e ora), B (destinatari) e C (testo). D ed E contengono stato ed esito, F l’ID, G l’eventuale decisione e H i dati dei sondaggi. Consulta lo [schema completo](../../wa-scheduler/README.md#2-il-foglio). Non ordinare fisicamente né cancellare le righe durante il lavoro del motore.
+Il pannello mostra 40 righe per pagina, con le programmazioni e le verifiche in testa. Usa Precedenti e Successivi per scorrere tutte le pagine. Mantieni le schede `Messaggi`, `Rubrica` e `Gruppi`. Per una riga di testo manuale usa solo A (data e ora), B (destinatari) e C (testo). D ed E contengono stato ed esito, F l’ID, G l’eventuale decisione e H i dati dei sondaggi. Consulta lo [schema completo](../../wa-scheduler/README.md#2-il-foglio). Non ordinare fisicamente né cancellare le righe durante il lavoro del motore.
 
 | Situazione | Come intervenire |
 |---|---|
@@ -108,3 +108,11 @@ La preparazione della pubblicazione richiede le dipendenze installate nelle due 
 - I log `Ritmo archivio` misurano le creazioni confermate di allegati e bozze. `encryptedBytes` misura i byte dell'allegato cifrato e codificato. `initialBytes` misura il JSON iniziale della bozza. Una risposta persa può lasciare una creazione fuori dal conteggio. Le modifiche successive, i dati già presenti e lo spazio fatturato richiedono una misura separata.
 - Nessuna cancellazione automatica. Prima di valutare una rimozione occorre riconciliare foglio, allegati, richieste e storico, escludere utilizzi pendenti, riprendibili o incerti e verificare un backup ripristinabile. I riferimenti che impediscono una seconda programmazione o consegna vanno preservati anche dopo la chiusura.
 - `targets.json` contiene l'ID del pannello usato dagli strumenti di amministrazione, dal controllo della destinazione e dallo script PowerShell. L'ID motore resta nel file locale `deployment/engine.json`. In GAS verifica la proprietà `RITMO_PANEL_URL` come indicato nella guida della sveglia. Il controllo ordinario resta ogni 30 minuti.
+
+## Programmazioni e consumi nella 3.3.6
+
+- Restano l'attivazione tramite Apps Script e la verifica ogni 30 minuti. Una riga manuale senza ID e senza data ha due minuti dal primo controllo per completare la compilazione. Una data illeggibile viene segnalata subito. In modalità reale una riga manuale futura ancora senza ID può essere completata fino all'orario previsto. La correzione di una riga futura consente di togliere l'avviso al controllo successivo.
+- Dopo l'isolamento, al primo controllo oltre il ritardo massimo è ammessa una verifica per registrare la scadenza della riga ancora in attesa. Il controllo non effettua invii e non supera una pausa o uno stop del servizio. Una mancata annotazione è distinta da un esito di invio non scritto.
+- Prima della migrazione sono disponibili al massimo 30 liste salvate. Da **Importa lista** si può selezionare una lista ed eliminarla dopo conferma. La modifica viene rifiutata se la lista è cambiata o è già stata trasferita. Le programmazioni salvate mantengono i propri destinatari. Dopo la migrazione gestisci le liste nel foglio.
+- La PWA visibile aggiorna la coda ogni tre minuti se vuota o con sole righe regolari distanti più di cinque minuti, ogni minuto negli altri casi. Restano i controlli al ritorno nella pagina e prima del salvataggio. Il motore legge comunque il foglio a ciascuna richiesta. Riutilizza le righe già visualizzate solo se l'impronta di foglio e contenuto coincide. Lo stato del servizio è sempre aggiornato con la risposta corrente.
+- La conferma WhatsApp vale come accettazione del server. Per un allegato il limite cloud di 20 secondi comprende anche il caricamento tramite la libreria. Un errore dopo l'avvio del trasporto richiede verifica. Il recupero del file dall'archivio avviene prima del trasporto e può essere ripetuto se il guasto è temporaneo.

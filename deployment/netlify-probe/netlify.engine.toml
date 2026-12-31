@@ -3,7 +3,7 @@
   functions = "engine-functions"
 [functions]
   node_bundler = "esbuild"
-  external_node_modules = ["@googleapis/sheets", "qrcode-terminal"]
+  external_node_modules = ["@googleapis/sheets"]
 [[headers]]
   for = "/*"
   [headers.values]

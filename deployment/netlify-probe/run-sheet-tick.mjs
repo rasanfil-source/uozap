@@ -3,7 +3,7 @@ import { maxLateMs } from './timing.mjs';
 import { formatLocal } from '../../wa-scheduler/src/util.js';
 import { Scheduler } from '../../wa-scheduler/src/scheduler.js';
 import { GoogleSheet } from '../../wa-scheduler/src/sheet.js';
-import { DryRunWhatsApp } from '../../wa-scheduler/src/whatsapp.js';
+import { DryRunWhatsApp } from '../../wa-scheduler/src/dry-run.js';
 import { createBlobJournal } from './blob-journal.mjs';
 import { withNetlifySession } from './netlify-session.mjs';
 

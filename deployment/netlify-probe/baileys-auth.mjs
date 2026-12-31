@@ -4,11 +4,18 @@ export async function restoreBaileysAuth({ store, initAuthCreds, proto }) {
   const { creds, keys } = snapshot;
   let pending = Promise.resolve();
 
+  // Coalesce only updates waiting for the same write. No timer or early ack.
+  let batch;
   function update(mutate) {
-    pending = pending.then(async () => {
-      mutate();
-      await store.persist(snapshot);
-    });
+    if (!batch) {
+      const group = batch = [];
+      pending = pending.then(async () => {
+        batch = undefined;
+        for (const apply of group) apply();
+        await store.persist(snapshot);
+      });
+    }
+    batch.push(mutate);
     return pending;
   }
 

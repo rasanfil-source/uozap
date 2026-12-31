@@ -32,6 +32,7 @@ export default async function(request) {
         await runSheetTick({eligible,env:{...process.env,DRY_RUN:cfg.dryRun?'true':'false'},blobs,journal:store('ritmo-message-journal'),key,bufferJSON:runtime.BufferJSON,openWhatsApp:cloudWhatsApp,attachments:attachmentStore(store('ritmo-attachments'),key),canContinue,leaseMs:sessionLeaseMs,maxRunMs:720_000});
       } catch (error) {
         const message = error?.code === 'SHEET_RESULT' ? 'Esito salvato nel registro, aggiornamento del foglio non confermato.'
+          : error?.code === 'SHEET_NOTE' ? 'Annotazione non salvata. Controlla i dati della riga.'
           : error?.code === 'SHEET_CLAIM' ? 'Prenotazione sul foglio non riuscita. Controlla la programmazione.'
           : null;
         if (message) await notice({status:'sheet-error', message}).catch(()=>{});

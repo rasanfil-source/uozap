@@ -1,5 +1,5 @@
 import { norm, safeContactName } from './scheduler-utils.js';
-import { serviceStatus, local, dayName, presets, recipients, validate, messages, duplicate, listDuplicate } from './model.js';
+import { quietQueue, serviceStatus, local, dayName, presets, recipients, validate, messages, duplicate, listDuplicate } from './model.js';
 import { request, newAfterReview } from './api.js';
 
 const $ = id=>document.getElementById(id);
@@ -477,7 +477,7 @@ function unavailable(err) {
 async function refresh() {
   if(reading) return reading;
   $('reload').disabled=$('retry').disabled=true;
-  reading=request().then(async data=>{await render(data);return true;}).catch(err=>{unavailable(err);return false;}).finally(()=>{
+  reading=request(undefined,state).then(async data=>{await render(data);return true;}).catch(err=>{unavailable(err);return false;}).finally(()=>{
     reading=null;
     $('reload').disabled=$('retry').disabled=saving;
   });
@@ -594,7 +594,7 @@ refresh();
 let idleMinutes=0;
 setInterval(()=>{
   if(document.hidden || saving)return;
-  if(available && !lists?.upcoming?.length && ++idleMinutes<3){paintTime();return;}
+  if(available && quietQueue(lists?.upcoming) && ++idleMinutes<3){paintTime();return;}
   idleMinutes=0;
   sync();
 },60000);

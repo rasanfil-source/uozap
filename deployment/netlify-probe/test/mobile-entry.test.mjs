@@ -31,7 +31,7 @@ test('la build conserva la PWA Scrivi/Messaggi e rileva le risorse mancanti',()=
   }finally{rmSync(dir,{recursive:true,force:true})}
 });
 
-import {serviceStatus,messages,duplicate,listDuplicate} from '../public/app/model.js';
+import {quietQueue,serviceStatus,messages,duplicate,listDuplicate} from '../public/app/model.js';
 import {safetyMinutes} from '../timing.mjs';
 import * as mobile from '../public/app/scheduler-utils.js';
 import * as worker from '../../../wa-scheduler/src/util.js';
@@ -120,4 +120,12 @@ test('preparazione interrotta rimuove solo la propria cartella temporanea',()=>{
     assert.notEqual(spawnSync(process.execPath,[file,root]).status,0);
     assert.ok(existsSync(root));
   }finally{rmSync(base,{recursive:true,force:true})}
+});
+
+test('polling ridotto solo con coda vuota o lontana, senza anomalie',()=>{
+  const now=Date.now(),later={at:now+3600000};
+  assert.ok(quietQueue([],now));
+  assert.ok(quietQueue([later],now));
+  for(const item of [{at:now+300000},{at:now-1},{...later,status:'IN INVIO'},{...later,issue:true},{}])
+    assert.equal(quietQueue([later,item],now),false);
 });

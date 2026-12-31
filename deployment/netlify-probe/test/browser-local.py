@@ -86,6 +86,21 @@ with sync_playwright() as pw:
     assert not p.evaluate("lateClock({settings:{},clock:{at:Date.now()-1200000},alarm:{configured:false,safetyMinutes:30}})")
     assert p.evaluate("lateClock({settings:{},clock:{at:Date.now()-1200000},alarm:{configured:false,safetyMinutes:1}})")
     assert posts[0]['action']=='reset-auto'
+    p.get_by_role('button',name='Importa lista',exact=True).click()
+    p.get_by_role('button',name='Elimina lista salvata',exact=True).click()
+    p.wait_for_selector('dialog[open]',state='hidden')
+    assert posts[-1]==dict(action='delete-list',name='Demo',revision='a'*64)
+    queue.append(['04/01/2027 10:00','Mario','Prima in coda','DA INVIARE'])
+    queue.extend([['03/01/2027 11:10','Ada','Storico','INVIATO'] for _ in range(41)])
+    p.click('#refresh')
+    expect(p.locator('#rows tr')).to_have_count(40)
+    expect(p.locator('#rows tr').first).to_contain_text('Prima in coda')
+    p.get_by_role('button',name='Successivi',exact=True).click()
+    expect(p.locator('#rows tr')).to_have_count(2)
+    p.get_by_role('button',name='Precedenti',exact=True).click()
+    queue.clear()
+    p.click('#refresh')
+    expect(p.locator('#rows tr')).to_have_count(0)
     for poll in [True,False]:
         p.click('#compose')
         p.select_option('#composer select','Demo')
@@ -101,14 +116,14 @@ with sync_playwright() as pw:
         p.wait_for_selector('#composer',state='hidden')
         assert posts[-1]['settingsVersion']=='active'
     assert posts[-1]['simulation'] and posts[-1]['list']=='Demo'
-    assert posts[1]['poll']['values']==['Si','No'] and posts[2]['attachment']['name']=='demo.pdf'
+    assert posts[-2]['poll']['values']==['Si','No'] and posts[-1]['attachment']['name']=='demo.pdf'
     p.click('#compose')
     p.fill('#recipient','Demo')
     p.fill('#text','Esistente')
     queue.append([p.input_value('#date').replace('T',' '),'Demo','Esistente','','','known'])
     p.click('#save')
     expect(p.locator('#compose-mode')).to_contain_text('già presente')
-    assert len(posts)==3
+    assert sum(cmd['action']=='add' for cmd in posts)==2
     queue.clear()
     p.fill('#text','Risposta persa')
     p.click('#save')
@@ -118,7 +133,7 @@ with sync_playwright() as pw:
     p.evaluate("window.originalConfirm=window.confirm;window.confirm=()=>false")
     p.click('#save')
     expect(p.locator('#save')).to_be_enabled()
-    assert len(posts)==4
+    assert sum(cmd['action']=='add' for cmd in posts)==3
     p.evaluate("window.confirm=window.originalConfirm")
     p.evaluate("document.getElementById('composer').close()")
     p.click('#restore')
@@ -211,6 +226,16 @@ with sync_playwright() as pw:
         await decide('demo-2','abcd1234','RICEVUTO'),await decide('demo-2','abcd1234','RICEVUTO')];
     }""")
     assert result==[True,400,400,200,400],result
+    assert not errors,errors
+    p.locator('[data-view=history]').first.click()
+    p.locator('[data-filter=pending]').click()
+    assert p.locator('.message-row').count()>0
+    p.add_init_script("Date.now=()=>Date.parse(sessionStorage.day)")
+    for stamp,days in [('2026-10-25T00:30:00+02:00',['25','26']),('2026-03-28T23:30:00+01:00',['28','29'])]:
+        p.evaluate("stamp=>{sessionStorage.day=stamp}",stamp)
+        p.reload()
+        p.wait_for_selector('#week-strip .day-number')
+        assert p.locator('#week-strip .day-number').all_text_contents()[:2]==days
     assert not errors,errors
     browser.close()
     print('OK Chromium')

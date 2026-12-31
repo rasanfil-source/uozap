@@ -45,6 +45,7 @@ export function loadConfig(env = process.env) {
   } catch {
     throw new Error(`TIMEZONE non valido: "${cfg.timezone}" (esempio: Europe/Rome)`);
   }
+  if (cfg.googleProjectId==='your-google-project') throw Error('Lascia GOOGLE_PROJECT_ID vuoto o indica il progetto Firestore effettivo.');
   if (cfg.maxDownMs <= 0) throw new Error('MAX_DOWN_MINUTES deve essere maggiore di zero');
   if (env.WA_PAIRING_NUMBER?.trim() && !cfg.pairingNumber) throw new Error('WA_PAIRING_NUMBER senza cifre');
   if (cfg.delayMaxMs < cfg.delayMinMs) throw new Error('DELAY_MAX_SECONDS deve essere >= DELAY_MIN_SECONDS');

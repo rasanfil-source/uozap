@@ -2,7 +2,33 @@
 
 ## Collaudo ripetibile senza pubblicare
 
-Linux, Node 22.24.0 e Chromium. Su questa revisione sono passati 155 test del worker e 133 test cloud, senza salti. La verifica Playwright è separata dai 288 test Node.
+Linux, Node 22.24.0 e Chromium. Su questa revisione sono passati 169 test del worker e 142 test cloud, senza salti. La verifica Playwright è separata dai 311 test Node.
+
+### Fase 26 · Storico e proprietà
+
+Base di confronto 3.3.5, commit `738d6b8226b783e09c1c997b6e4a18aa3ed89b53`. Sette prove iniziali fallivano sulla base. La 3.3.6 ripristina ora e nota originali dopo 29 e 181 minuti anche offline. La modifica del testo dopo una ricerca fallita è accettata in assenza di invii e di incertezze. Verificati anche il blocco dopo un invio parziale e il rifiuto di un indirizzo cambiato per lo stesso nome. Una macchina diversa dalla proprietaria non crea il marcatore di disattivazione. La dashboard già aperta rifiuta le scritture dopo il ritiro.
+
+### Fase 27 · Segnalazioni e scadenza
+
+Prove con orologio simulato per la finestra di compilazione di due minuti, la rimozione dell'avviso su una riga futura e l'uscita senza falso allarme dalla coda. Verificati il codice di decisione con maiuscole miste, il fallimento di una nota e il controllo della scadenza dopo i tentativi a 5, 15 e 30 minuti. Il controllo di sola scadenza non apre una sessione WhatsApp, anche se la data è stata modificata prima della rilettura.
+
+### Fase 28 · Interfacce e installazione
+
+Chromium ha verificato la navigazione fra 42 righe su due pagine, il comando di eliminazione di una lista, la scheda In programma e i cambi d'ora di marzo e ottobre a Roma. Il motore rifiuta eliminazioni su revisioni obsolete e dopo la migrazione. Il test di salvataggio con risposta persa riconcilia la data in formato italiano. Verificati progetto Google ereditato e rifiuto del segnaposto.
+
+### Fase 29 · Letture e tentativi
+
+Una richiesta PWA con versione invariata riusa le righe in memoria. Una modifica esterna forza l'invio dei dati aggiornati. La riduzione riguarda il trasferimento dello storico e la frequenza di aggiornamento a coda lontana. Non sono stati misurati crediti reali. Con quota 429 o budget locale esaurito il client sincrono non attende un minuto. Il worker locale conserva l'attesa progressiva. Un timeout simulato nel trasporto di un file non autorizza un nuovo invio. La cache multimediale di Baileys rc14 richiede un riferimento URL e il motore passa buffer. Nessun riuso di caricamenti fra destinatari introdotto.
+
+### Fase 30 · Sessione e continuità
+
+Dieci modifiche simultanee di chiavi hanno prodotto una scrittura. Due ulteriori modifiche arrivate durante la prima scrittura hanno prodotto una seconda scrittura. Le conferme attendono la persistenza e un errore arriva anche alla chiusura. Il registro per destinatario conserva i propri checkpoint. Il percorso di simulazione cloud non importa più il client locale. Rimosso il QR da terminale dalle dipendenze cloud. Le due installazioni bloccano la stessa versione Baileys. Il numero di copie nella build Netlify effettiva resta da misurare.
+
+In rc14 il gestore di richieste di ritrasmissione consulta la cache e poi `getMessage`, che per impostazione predefinita restituisce `undefined`. Il test con socket finto non dimostra che un telefono possa decifrare il messaggio dopo la chiusura. Nessuna conservazione aggiuntiva dei messaggi o ritrasmissione automatica introdotta. Vedere la checklist della candidata.
+
+### Fase 31 · Consolidamento
+
+Verificate sintassi JavaScript, GAS e Bash, coerenza dell'anteprima e preparazione temporanea di Engine e Panel. L'installatore è stato provato su percorsi temporanei con comandi di sistema simulati. Dopo un errore di npm il secondo tentativo con dipendenze locali ha superato i 169 test del worker. Il terzo ha rifiutato la sovrascrittura. La ripetizione è esclusa dal totale. Restano da verificare PowerShell, installazione effettiva, Google, WhatsApp, GAS e Netlify reali. Nessun deploy.
 
 ### Fase 23 · Sicurezza e integrità
 
@@ -136,9 +162,11 @@ Verificati passaggio gennaio/febbraio e cambi d’ora di marzo e ottobre 2027. P
 
 ### Fase 10 · Candidata per il 24 gennaio 2027
 
-L’identificativo della candidata è lo SHA completo del commit di consolidamento delle fasi 23–25. Annotarlo insieme all’esito dei test. Non usare automaticamente un main successivo. In caso di differenze confrontare le revisioni e ripetere i test sul codice da pubblicare. Nessuna pubblicazione è automatica.
+L’identificativo della candidata è lo SHA completo del commit di consolidamento delle fasi 26–31. Annotarlo insieme all’esito dei test. Non usare automaticamente un main successivo. In caso di differenze confrontare le revisioni e ripetere i test sul codice da pubblicare. Nessuna pubblicazione è automatica.
 
-- [x] Worker, cloud, controllo sintattico, Chromium, configurazioni locali Engine e Panel, audit dipendenze e prova di sessione simulata.
+- [x] Worker, cloud, controllo sintattico, Chromium, configurazioni locali Engine e Panel e prova di sessione simulata.
+- [ ] Ripetere audit delle dipendenze e build effettiva nella finestra autorizzata.
+- [ ] Su telefoni di prova autorizzati controllare testo individuale, gruppo, allegato e sondaggio. Verificare anche la ricezione dopo chiusura del socket e riconnessione di un destinatario offline. Confrontare ID, conferma del server e contenuto leggibile. Se appare “In attesa del messaggio”, conservare la diagnosi ed evitare il reinvio automatico.
 - [ ] Confrontare SHA, versioni attive e dati sui consumi della settimana di osservazione. Controllare crediti disponibili e quote effettive prima di intervenire.
 - [ ] Salvare gli identificativi dei deploy pubblicati e la versione web GAS corrente. Conservare il codice GAS precedente e verificare configurazione, cartella di lavoro e sessione senza copiare segreti.
 - [ ] Verificare coda e modalità. Mettere in pausa solo nella finestra autorizzata, attendere il completamento dei lotti e controllare gli esiti incerti.

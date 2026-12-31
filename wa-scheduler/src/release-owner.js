@@ -13,8 +13,13 @@ async function main() {
     const sheet = new GoogleSheet(cfg, console);
     const guard = new Coordinator({ request: options => sheet.request(options), projectId: sheet.projectId, sheetId: cfg.sheetId,
       ownerId: installationId(cfg.dataDir), database: cfg.firestoreDatabase });
-    atomicJson(path.join(cfg.dataDir, 'retired.json'), { at: Date.now(), sheetId: cfg.sheetId });
-    await guard.release();
+    const unlock=acquireLock(path.join(cfg.dataDir,'dashboard-write.sqlite'));
+    try {
+      await guard.assert();
+      // Keep the marker if the response to the conditional release is lost.
+      atomicJson(path.join(cfg.dataDir, 'retired.json'), { at: Date.now(), sheetId: cfg.sheetId });
+      await guard.release();
+    } finally { unlock(); }
     console.log('Installazione disattivata e foglio liberato. Conserva e trasferisci data/ prima di avviare la destinazione.');
   } finally { release(); }
 }

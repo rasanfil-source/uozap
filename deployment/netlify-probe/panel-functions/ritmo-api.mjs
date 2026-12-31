@@ -21,9 +21,11 @@ export default async function(request,context) {
         if(!/^[a-f0-9]{32}$/.test(key))return new Response(null,{status:400,headers});
         data.requestId=[key.slice(0,8),key.slice(8,12),key.slice(12,16),key.slice(16,20),key.slice(20)].join('-');
       }
-      if(!['directory','add','settings','pair','restore','pair-status','save-list','reset-auto','catalog','migrate-list'].includes(data.action)) return new Response(null,{status:400,headers});
+      if(!['directory','add','settings','pair','restore','pair-status','save-list','delete-list','reset-auto','catalog','migrate-list'].includes(data.action)) return new Response(null,{status:400,headers});
     }
-    const response=await engineRequest(process.env.RITMO_ENGINE_URL,process.env.RITMO_MACHINE_KEY,'/.netlify/functions/control'+(mobile && !data?'?view=app':''),data,deadline);
+    const version=request.headers.get('x-ritmo-rows')||'';
+    const query=mobile && !data ? '?view=app'+(/^[a-f0-9]{64}$/.test(version)?'&rows='+version:'') : '';
+    const response=await engineRequest(process.env.RITMO_ENGINE_URL,process.env.RITMO_MACHINE_KEY,'/.netlify/functions/control'+query,data,deadline);
     if(response.status===409){
       const {error,code}=await response.json();
       return Response.json({error,code},{status:409,headers});

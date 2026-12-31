@@ -44,7 +44,8 @@ export function newAfterReview(rows){
   forget(pending.key);
   return true;
 }
-export async function request(payload) {
+export async function request(payload, previous) {
+  const version=!payload && Array.isArray(previous?.rows) && /^[a-f0-9]{64}$/.test(previous.rowsVersion) ? previous.rowsVersion : null;
   const key=payload?.action==='add'?await keyFor(payload):null;
   const abort = new AbortController();
   const timeout = setTimeout(()=>abort.abort(),35000);
@@ -52,7 +53,7 @@ export async function request(payload) {
     const res = await fetch('/.netlify/functions/ritmo-api',{
       method: payload?'POST':'GET', credentials:'same-origin', mode:'same-origin',
       cache:'no-store', redirect:'error', signal:abort.signal,
-      headers:{'x-ritmo-view':'app',...(key?{'x-ritmo-add':key}:{}),...(payload?{'content-type':'application/json'}:{})},
+      headers:{'x-ritmo-view':'app',...(version?{'x-ritmo-rows':version}:{}),...(key?{'x-ritmo-add':key}:{}),...(payload?{'content-type':'application/json'}:{})},
       ...(payload ? {body:JSON.stringify(payload)} : {})
     });
     if([401,403,404].includes(res.status)) throw new Error('login');
@@ -79,12 +80,16 @@ export async function request(payload) {
       forget(key);
       return {alarmOk:data.alarmOk!==false};
     }
+    if(data?.rowsUnchanged===true){
+      if(!version || version!==data.rowsVersion)throw Error('invalid');
+      data.rows=previous.rows;
+    }
     if(!Array.isArray(data?.rows) || !data.rows.every(Array.isArray) ||
        typeof data.settings?.paused!=='boolean' || typeof data.settings?.dryRun!=='boolean') throw new Error('invalid');
     // Il QR di abbinamento appartiene solo al pannello amministrativo.
     const {settings,clock,health,rows,sheetId} = data;
     if(data.sheetError)throw new Error('sheet');
-    return {settings,settingsVersion:data.settingsVersion,clock,health,rows,sheetId,alarm:data.alarm,economy:data.economy,
+    return {settings,rowsVersion:data.rowsVersion,settingsVersion:data.settingsVersion,clock,health,rows,sheetId,alarm:data.alarm,economy:data.economy,
       hasLists:Number.isInteger(data.listSheet)||Boolean(data.lists?.length)};
   } finally { clearTimeout(timeout); }
 }

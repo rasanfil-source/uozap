@@ -83,6 +83,17 @@ test('timer, dispatch firmato, blocco e riarmo dal pannello con Fogli offline',a
   assert.equal((await call({action:'reset-auto'})).status,200);
   assert.equal((await call({action:'reset-auto'})).status,400);
   const draft={action:'add',requestId:'00000000-0000-4000-8000-000000000001',date:'27/12/2026 15:00',to:'demo',text:'demo'};
+  assert.equal((await call({...draft,to:';;;'})).status,400);
+  const {revision}=await import('../sheet-lists.mjs');
+  const numbers=['+393331234567'];
+  data.set('lists',{Coro:numbers,Altra:numbers});
+  const remove={action:'delete-list',name:'Coro',revision:revision(numbers)};
+  assert.equal((await call({...remove,revision:'old'})).status,409);
+  assert.equal((await call(remove)).status,200);
+  assert.deepEqual(data.get('lists'),{Altra:numbers});
+  data.set('lists',{_sheetId:123});
+  assert.equal((await call(remove)).status,409);
+  data.delete('lists');
   const oldUrl=process.env.RITMO_ALARM_URL;
   process.env.RITMO_ALARM_URL='https://script.google.com/macros/s/test/exec';
   try {

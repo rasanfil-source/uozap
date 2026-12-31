@@ -230,3 +230,27 @@ test('il riepilogo locale misura il registro senza dati personali né modifiche'
   assert.deepEqual(live,{file:'state.json',records:2,bytes:Buffer.byteLength(raw),uncertain:1,resumable:1});
   assert.equal(sim.missing,true);assert.equal(fs.readFileSync(name,'utf8'),raw);
 });
+
+test('release-owner da altra installazione non disattiva la macchina locale',async t=>{
+  const dir=temp();
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const {spawnSync}=await import('node:child_process');
+  const program=`
+    import {registerHooks} from 'node:module';
+    const mock="export class GoogleSheet{projectId='finto';async request(o){if(o.method!=='GET')throw Error('scrittura');return {data:{fields:{owner:{stringValue:'altra'}}}}}}";
+    registerHooks({resolve(s,c,next){
+      return s==='./sheet.js'?{shortCircuit:true,url:'data:text/javascript,'+encodeURIComponent(mock)}:next(s,c)
+    }});
+    await import('${new URL('../src/release-owner.js',import.meta.url).href}');
+  `;
+  const child=spawnSync(process.execPath,['--input-type=module','-e',program],{
+    env:{...process.env,SHEET_ID:'finto',DATA_DIR:dir},encoding:'utf8',timeout:10000
+  });
+  assert.equal(child.status,1,child.stderr);
+  assert.match(child.stderr,/Assegnazione del foglio assente o cambiata/);
+  assert.ok(!fs.existsSync(path.join(dir,'retired.json')));
+});
+test('progetto Google opzionale e segnaposto non ammesso',()=>{
+  assert.equal(loadConfig({GOOGLE_PROJECT_ID:''}).googleProjectId,'');
+  assert.throws(()=>loadConfig({GOOGLE_PROJECT_ID:'your-google-project'}),/GOOGLE_PROJECT_ID/);
+});

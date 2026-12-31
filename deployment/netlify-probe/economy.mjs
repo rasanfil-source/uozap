@@ -1,3 +1,4 @@
+import {maxLateMs} from './timing.mjs';
 import {timezone} from './sheet-config.mjs';
 import {retiredProbe} from '../../wa-scheduler/src/message-id.js';
 import {parseSheetDate} from '../../wa-scheduler/src/util.js';
@@ -6,6 +7,7 @@ import {isLiveId} from '../../wa-scheduler/src/message-id.js';
 import {pendingRows} from './pending-work.mjs';
 const minute=60000, name='automatic-v1';
 export function diagnosis(e,stage){
+  if(e?.code==='SHEET_NOTE')return 'NOTA_FOGLIO';
   if(e?.code==='SHEET_RESULT')return 'ESITO_FOGLIO';
   if(e?.code==='SHEET_CLAIM')return 'PRENOTAZIONE_FOGLIO';
   const msg=String(e?.message||'');
@@ -55,7 +57,7 @@ function fault(s,reason,elapsed=0){
 export function plan(rows,cfg,s,now=Date.now()){
   const completed=new Set(s.completed||[]);
   const pending=new Set(pendingRows(rows,now,cfg.dryRun));
-  const retries={}, batch=[];
+  const retries={}, batch=[], drafts={};
   let next=0;
   function wake(t){if(t && (!next||t<next))next=t}
   rows.forEach((v,i)=>{
@@ -65,6 +67,14 @@ export function plan(rows,cfg,s,now=Date.now()){
     const keyFor=mode=>digest([mode,v[0],v[1],v[2],id,String(v[6]??'').trim(),v[7]||'',
       status==='DA INVIARE'?'':status]);
     const key=keyFor(cfg.dryRun), other=keyFor(!cfg.dryRun);
+    // An annotation that removes a row from the queue is progress.
+    if(!pending.has(v) && String(v[4]??'').startsWith('⚠ ') && ['', 'DA INVIARE'].includes(status))return;
+    if(pending.has(v) && !id && !String(v[0]??'').trim() && ['', 'DA INVIARE'].includes(status)){
+      // GAS can fire after each cell edit. Persist just the digest and deadline.
+      const until=s.drafts?.[key] ?? now+2*minute;
+      drafts[key]=until;
+      if(until>now){wake(until);return}
+    }
     function history(k){
       let retry=s.retries?.[k];
       if(completed.has(k)){
@@ -84,12 +94,19 @@ export function plan(rows,cfg,s,now=Date.now()){
       }
       return;
     }
-    if(retry){
-      if(!retry.next || retry.next>now){wake(retry.next);return}
+    if(retry && !retry.next){
+      // At the next ordinary check past the deadline allow one reconciliation,
+      // never a fifth delivery. Re-read the authoritative journal in the worker.
+      const when=parseSheetDate(v[0],timezone);
+      if(retry.count===delays.length+1 && ['', 'DA INVIARE'].includes(status) &&
+          when!==null && now-when>maxLateMs)
+        batch.push({key,row,identity:digest(id||row),expiryOnly:true});
+      return;
     }
+    if(retry?.next>now){wake(retry.next);return}
     batch.push({key,row,identity:digest(id||row)});
   });
-  return {batch,retries,next};
+  return {batch,retries,next,...(Object.keys(drafts).length?{drafts}:{})};
 }
 export async function schedule(db,cfg,read,send){
   if(cfg.paused)return 0;
@@ -105,11 +122,12 @@ export async function schedule(db,cfg,read,send){
   if(s.phase)return fail('LAVORO_SCADUTO');
   let rows;
   try{rows=await read()}catch(e){return fail(diagnosis(e,'LETTURA'))}
-  const {batch,retries,next}=plan(rows,cfg,s,now);
+  const {batch,retries,next,drafts}=plan(rows,cfg,s,now);
   await db.setJSON('clock',{at:now});
   if(!batch.length){
     const waiting=Object.values(retries);
     const idle=waiting.length?{retries,next,reason:s.rowReason||'RIGHE_INVARIATE',rowReason:s.rowReason}:next?{next}:{};
+    if(drafts)idle.drafts=drafts;
     if((Object.keys(s).length||next) && JSON.stringify(s)!==JSON.stringify(idle)){
       if(!await save(idle))return now+minute;
       if(s.completed && waiting.length)console.info('Ritmo: verifica righe',waiting.map(x=>[x.row,x.count]));
@@ -117,7 +135,7 @@ export async function schedule(db,cfg,read,send){
     return next;
   }
   const token=randomUUID();
-  if(!await save({token,batch,retries,phase:'queued',dryRun:cfg.dryRun,at:now,next:now+2*minute,
+  if(!await save({token,batch,retries,...(drafts?{drafts}:{}),phase:'queued',dryRun:cfg.dryRun,at:now,next:now+2*minute,
     failures:s.failures||0}))return now+minute;
   try{
     if((await send(token)).status!==202)throw Error('HTTP');
@@ -138,6 +156,8 @@ export async function execute(db,token,cfg,run){
   if(!await save({...s,phase:'running',at,next:at+21*minute}))return;
   const ids=new Set(s.batch?.map(x=>x.identity));
   const eligible=r=>!s.batch||ids.has(digest(r.id||r.row));
+  const expiring=new Set(s.batch?.filter(x=>x.expiryOnly).map(x=>x.identity));
+  eligible.expiryOnly=r=>expiring.has(digest(r.batchRow ?? (r.id||r.row)));
   const deferred=new Set();
   eligible.defer=r=>deferred.add(digest(r.batchRow ?? (r.id||r.row)));
   let reason;
@@ -145,8 +165,8 @@ export async function execute(db,token,cfg,run){
   const elapsed=Date.now()-at;
   const current=await snapshot(db);
   if(current.state.token!==token||current.state.phase!=='running')return;
-  const next=reason && !['PRENOTAZIONE_FOGLIO','ESITO_FOGLIO'].includes(reason)?fault(s,reason,elapsed):{
-    retries:s.retries||{},completed:s.batch?.filter(x=>!deferred.has(x.identity)).map(x=>x.key)||[],at:Date.now(),elapsed,rowReason:reason,reason
+  const next=reason && !['PRENOTAZIONE_FOGLIO','ESITO_FOGLIO','NOTA_FOGLIO'].includes(reason)?fault(s,reason,elapsed):{
+    ...(s.drafts?{drafts:s.drafts}:{}),retries:s.retries||{},completed:s.batch?.filter(x=>!deferred.has(x.identity)).map(x=>x.key)||[],at:Date.now(),elapsed,rowReason:reason,reason
   };
   if(reason)console.warn('Ritmo',reason,'righe',s.batch?.map(x=>x.row),elapsed);
   return current.save(next);
