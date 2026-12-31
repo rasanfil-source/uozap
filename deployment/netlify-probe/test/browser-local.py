@@ -7,6 +7,7 @@ assert cfg['build']==dict(publish='public',functions='panel-functions',command='
 subprocess.run(['node','mobile-entry.mjs'],cwd=root,check=True)
 errors=[]
 posts=[]
+queue=[]
 def mock(route):
     req=route.request
     url=req.url
@@ -22,12 +23,18 @@ def mock(route):
                 return route.fulfill(json={'names':['Gruppo prova']})
             if req.post_data_json['action']=='add' and req.headers.get('x-ritmo-view')=='app':
                 assert len(req.headers['x-ritmo-add'])==32
+                if req.post_data_json['text']=='Rifiutato':
+                    return route.fulfill(status=400,json={'error':'campi'})
                 posts.append(req.post_data_json)
                 return route.fulfill(json={'ok':True,'alarmOk':False})
             if req.post_data_json['action']=='catalog':
                 return route.fulfill(json={'catalog':[dict(name='Demo',count=2,revision='a'*64)]})
             posts.append(req.post_data_json)
-        route.fulfill(json=dict(settings=dict(paused=True,dryRun=True),rows=[],lists=['Demo'],economy={'stop':not posts,'reason':'WHATSAPP_SCOLLEGATO','failures':3} if not posts else {}))
+            if req.post_data_json['action']=='add':
+                if req.post_data_json['text']=='Risposta persa':
+                    return route.fulfill(status=503,json={})
+                return route.fulfill(json={'ok':True,'alarmOk':True})
+        route.fulfill(json=dict(settings=dict(paused=True,dryRun=True),rows=queue,lists=['Demo'],economy={'stop':not posts,'reason':'WHATSAPP_SCOLLEGATO','failures':3} if not posts else {}))
     elif path.startswith('app/') and '..' not in path:
         route.fulfill(path=root/'public'/('app/index.html' if path=='app/' else path),headers=cfg['headers'][0]['values'])
     elif path in ('','ritmo.css','ritmo.js'):
@@ -84,6 +91,7 @@ with sync_playwright() as pw:
         p.select_option('#composer select','Demo')
         if poll:
             p.check('#poll-mode')
+            assert p.locator('#text').evaluate('(el)=>el.maxLength')==255
             p.fill('#text','Confermi?')
             p.fill('#poll-option-1','Si')
             p.fill('#poll-option-2','No')
@@ -93,6 +101,25 @@ with sync_playwright() as pw:
         p.wait_for_selector('#composer',state='hidden')
         assert posts[-1]['simulation'] and posts[-1]['list']=='Demo'
     assert posts[1]['poll']['values']==['Si','No'] and posts[2]['attachment']['name']=='demo.pdf'
+    p.click('#compose')
+    p.fill('#recipient','Demo')
+    p.fill('#text','Esistente')
+    queue.append([p.input_value('#date').replace('T',' '),'Demo','Esistente','','','known'])
+    p.click('#save')
+    expect(p.locator('#compose-mode')).to_contain_text('già presente')
+    assert len(posts)==3
+    queue.clear()
+    p.fill('#text','Risposta persa')
+    p.click('#save')
+    expect(p.locator('#compose-mode')).to_contain_text('non confermato')
+    assert p.evaluate("sessionStorage.getItem('ritmo-pending-add')")==posts[-1]['requestId']
+    p.fill('#text','Modificato')
+    p.evaluate("window.originalConfirm=window.confirm;window.confirm=()=>false")
+    p.click('#save')
+    expect(p.locator('#save')).to_be_enabled()
+    assert len(posts)==4
+    p.evaluate("window.confirm=window.originalConfirm")
+    p.evaluate("document.getElementById('composer').close()")
     p.click('#restore')
     expect(p.locator('#pairing-status')).to_contain_text('Richiesta')
     assert posts[-1]['action']=='restore' and not errors,errors
@@ -112,6 +139,10 @@ with sync_playwright() as pw:
     p.click('#toggle')
     p.wait_for_selector('text=Gruppo prova')
     p.click('#list-0')
+    p.fill('#message','Rifiutato')
+    p.click('#schedule')
+    expect(p.locator('#error')).to_contain_text('non salvato')
+    expect(p.locator('#schedule')).to_be_enabled()
     p.fill('#message','Prova locale')
     p.click('#schedule')
     p.wait_for_selector('#history:visible')

@@ -125,7 +125,11 @@ export function normalizePhone(raw, defaultCountryCode = '39') {
   } else if (digits.startsWith('00')) {
     digits = digits.slice(2);
   } else {
-    digits = defaultCountryCode + digits;
+    // Sheets can strip the leading +. Only infer 39 for a full Italian mobile number.
+    // A ten-digit local number starting with 39 still needs its country code.
+    if (!(String(defaultCountryCode) === '39' && /^393[0-9]{9}$/.test(digits))) {
+      digits = defaultCountryCode + digits;
+    }
   }
   return /^[1-9]\d{7,14}$/.test(digits) ? digits : null;
 }

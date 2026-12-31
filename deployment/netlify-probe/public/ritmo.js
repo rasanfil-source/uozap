@@ -5,7 +5,26 @@ function displayAlerts(){
   $('alert').hidden=!$('alert').textContent;
 }
 function alertMessage(text){notice=text;displayAlerts();}
-async function api(data){const r=await fetch('/.netlify/functions/ritmo-api',{method:data?'POST':'GET',headers:data?{'content-type':'application/json'}:{},body:data?JSON.stringify(data):undefined,cache:'no-store'});if(r.status===409)throw new Error((await r.json()).error);if(r.status===400)throw new Error('Controlla che l’orario sia futuro e verifica destinatari e allegato.');if(!r.ok)throw new Error(r.status===404?'Percorso non disponibile. Verifica indirizzo e accesso a Netlify.':[401,403].includes(r.status)?'Accedi a Netlify con il tuo account, poi ricarica questa pagina.':'Servizio non disponibile. Prima di ripetere una modifica, controlla il foglio.');return r.json();}
+async function api(data) {
+  const r=await fetch('/.netlify/functions/ritmo-api',{
+    method:data?'POST':'GET',headers:data?{'content-type':'application/json'}:{},
+    body:data?JSON.stringify(data):undefined,cache:'no-store'
+  });
+  if(r.status===409){
+    const conflict=await r.json();
+    throw Object.assign(Error(conflict.error),{rejected:conflict.code!=='DUPLICATE_REQUEST'});
+  }
+  if(r.status===400){
+    const message=data?.action==='save-list'
+      ?'Controlla nome e numeri internazionali della lista. Verifica nomi duplicati e limiti delle liste.'
+      :'Controlla che l’orario sia futuro e verifica destinatari e allegato.';
+    throw Object.assign(Error(message),{rejected:true});
+  }
+  if(!r.ok)throw Error(r.status===404?'Percorso non disponibile. Verifica indirizzo e accesso a Netlify.':
+    [401,403].includes(r.status)?'Accedi a Netlify con il tuo account, poi ricarica questa pagina.':
+    'Servizio non disponibile. Prima di ripetere una modifica, controlla il foglio.');
+  return r.json();
+}
 function formatDate(value){if(typeof value!=='number')return value;const d=new Date(Date.UTC(1899,11,30)+Math.round(value*86400000));return new Intl.DateTimeFormat('it-IT',{dateStyle:'short',timeStyle:'short',timeZone:'UTC'}).format(d);}
 function showEconomy(data){
   const g=data.economy;
@@ -189,6 +208,7 @@ const pollOption1 = $('poll-option-1');
 const pollOption2 = $('poll-option-2');
 function syncMessageType() {
   const active = pollMode.checked;
+  $('text').maxLength = active ? 255 : 4000;
   $('text').required = active;
   pollOptions.hidden = !active;
   if (active) fileInput.value='';
@@ -244,7 +264,16 @@ migrateButton.onclick=async()=>{
 let catalog=[];
 const openComposer = $('compose').onclick;
 let composerSimulation, composerVersion;
-let draftId;
+let draftId, uncertainDraft;
+// Keep only an opaque request ID in this tab, never message data.
+function rememberDraft(id){
+  uncertainDraft=id;
+  try {
+    if(id)sessionStorage.setItem('ritmo-pending-add',id);
+    else sessionStorage.removeItem('ritmo-pending-add');
+  } catch {}
+}
+try { uncertainDraft=sessionStorage.getItem('ritmo-pending-add'); } catch {}
 $('message-form').addEventListener('input',()=>{draftId=crypto.randomUUID();});
 $('compose').onclick = async () => {
   if (!state || $('save').disabled) return;
@@ -301,7 +330,27 @@ $('message-form').onsubmit = async event => {
       attachment = { name:file.name, type:file.type, base64:encoded };
     }
     if(draftId!==requestId || !$('composer').open)return;
-    const saved=await api({...draft,attachment});
+    const [{duplicate,listDuplicate},latest]=await Promise.all([import('./app/model.js'),api()]);
+    if(latest.sheetError || !Array.isArray(latest.rows))throw Error('Coda non disponibile. Nessuna nuova richiesta inviata.');
+    const exists=draft.list ? await listDuplicate(latest.rows,draft) : duplicate(latest.rows,draft);
+    if(exists)throw Error('Messaggio già presente per questo orario e questi destinatari. Controlla il foglio.');
+    if(draftId!==requestId || !$('composer').open)return;
+    if(uncertainDraft && uncertainDraft!==requestId){
+      const recorded=latest.rows.some(row=>String(row[5]||'').replace(/^(file-|poll-)/,'').replace(/-sim$/,'')===uncertainDraft);
+      if(!confirm((recorded?'La programmazione precedente risulta salvata.':'Il salvataggio precedente è ancora incerto.')+
+        ' Hai controllato il foglio e vuoi creare una programmazione distinta?'))return;
+    }
+    rememberDraft(requestId);
+    let saved;
+    try {
+      saved=await api({...draft,attachment});
+      if(saved?.ok!==true)throw Error('Salvataggio non confermato.');
+    } catch (error) {
+      if(error.rejected)rememberDraft(null);
+      else throw Error('Salvataggio non confermato. Controlla il foglio prima di riprovare.');
+      throw error;
+    }
+    rememberDraft(null);
     $('composer').close();
     $('message-form').reset();
     syncMessageType();

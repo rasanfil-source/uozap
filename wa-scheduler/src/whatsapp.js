@@ -93,7 +93,7 @@ export class WhatsApp {
     });
     this.sock = sock;
     this.ready = false;
-    this.registered = Boolean(state.creds?.registered);
+    this.registered = Boolean(state.creds?.registered || state.creds?.me?.id);
     this.pairingRequested = false;
     sock.ev.on('creds.update', () => { Promise.resolve().then(saveCreds).catch(e => this.onFatal?.(`Credenziali non salvabili: ${e.message}`)); });
     sock.ev.on('connection.update', u => { this.#onUpdate(u, sock).catch(e => this.log.error(`Evento di connessione: ${e.message}`)); });

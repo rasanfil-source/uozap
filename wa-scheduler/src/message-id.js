@@ -1,3 +1,6 @@
+// A retired probe must never become eligible for real delivery.
+export const retiredProbe = 'ritmo-collaudo-reale-01';
+
 export function messageId(uuid, {file = false, poll = false, simulation = false} = {}) {
   const prefix = poll ? 'poll-' : file ? 'file-' : '';
   return prefix + uuid + (simulation ? '-sim' : '');

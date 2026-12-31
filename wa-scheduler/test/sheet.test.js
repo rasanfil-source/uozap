@@ -153,3 +153,36 @@ test('il riferimento al file sopravvive alla scrittura e alla lettura della riga
   const saved=await sheet.readMessages();
   assert.deepEqual(saved.rows.map(r=>r.action),['ALLEGATO:file-123','']);
 });
+
+for(const n of [1,17,40])test('ID manuali con risultati invertiti, rilascio fallito e '+n+' righe',async()=>{
+  const s=fixture(),stages=[];
+  s.log={sheetWrite:stage=>stages.push(stage)};
+  s.messageSheetId=1;
+  let writes=0,wait=0,updated=0,changed=false;
+  s.budget.now=()=>wait;s.budget.wait=async ms=>{wait+=ms};
+  const items=Array.from({length:n},(_,i)=>({row:i+2,date:'x',to:'y',text:String(i),id:'id'+i}));
+  s.api={spreadsheets:{
+    async batchUpdate({requestBody:{requests}}){
+      writes++;
+      if(requests[0].deleteDeveloperMetadata)throw Error('cleanup');
+      return {data:{replies:requests.map((_,i)=>({createDeveloperMetadata:{developerMetadata:{metadataId:i+1}}}))}};
+    },
+    values:{
+      async batchGetByDataFilter({requestBody:{dataFilters}}){
+        return {data:{valueRanges:dataFilters.map((f,i)=>({dataFilters:[f],valueRange:{values:[['x','y',changed?'edited':String(i)]]}})).reverse()}};
+      },
+      async batchUpdateByDataFilter({requestBody:{data}}){
+        writes++;
+        for(const entry of data)assert.equal(entry.values[0][5],'id'+(entry.dataFilter.developerMetadataLookup.metadataId-1));
+        updated+=data.length;return {data:{totalUpdatedRows:data.length}};
+      }
+    }
+  }};
+  assert.equal(await s.setIds(items),true);
+  assert.equal(updated,n);assert.equal(writes,3);assert.equal(wait,0);
+  assert.deepEqual(stages,['RILASCIO']);
+  changed=true;
+  if(n===1)assert.equal(await s.setIds(items),false);
+  else await assert.rejects(s.setIds(items),/cambiata/);
+  assert.equal(updated,n);
+});

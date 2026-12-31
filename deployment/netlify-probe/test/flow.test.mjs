@@ -487,7 +487,7 @@ for(const size of [100,250,500])test('ripresa sotto carico: '+size+' destinatari
   t.diagnostic(JSON.stringify({size,runs,...sheet.metrics}));
 });
 
-for(const event of ['move','duplicate','cancel','uncertain','interrupted']){
+for(const event of ['move','duplicate','cancel','pause','uncertain','interrupted']){
   test('riferimento temporaneo durante il trasporto: '+event,async t=>{
     const {GoogleSheet}=await import('../../../wa-scheduler/src/sheet.js');
     const {Scheduler}=await import('../../../wa-scheduler/src/scheduler.js');
@@ -508,10 +508,11 @@ for(const event of ['move','duplicate','cancel','uncertain','interrupted']){
       if(event==='move')rows.unshift(['','','','INVIATO','storico','altro']);
       if(event==='duplicate')rows.push([...original]);
       if(event==='cancel')original[3]='ANNULLATO';
+      if(event==='pause')original[3]='SOSPESO';
       if(event==='uncertain')throw Error('Timed Out');
     }};
     const run=()=>new Scheduler({sheet,log,cfg,wa,state,now:()=>Date.UTC(2026,11,30,9,1)}).tick();
-    if(event==='duplicate'||event==='cancel')await assert.rejects(run(),{code:'SHEET_RESULT'});
+    if(event==='duplicate')await assert.rejects(run(),{code:'SHEET_RESULT'});
     else if(event==='interrupted')await assert.rejects(run(),/arresto/);
     else await run();
     assert.equal(refs.size,0);
@@ -523,7 +524,8 @@ for(const event of ['move','duplicate','cancel','uncertain','interrupted']){
     assert.equal(calls,1);
     assert.equal(refs.size,0);
     if(event==='move')assert.equal(rows[0][4],'storico');
-    assert.equal(original[3],({move:'INVIATO',duplicate:'INVIATO',cancel:'ANNULLATO',
+    if(event==='cancel'||event==='pause')assert.match(original[4],/Già inviato a: Me stesso/);
+    assert.equal(original[3],({pause:'SOSPESO',move:'INVIATO',duplicate:'INVIATO',cancel:'ANNULLATO',
       uncertain:'DA VERIFICARE',interrupted:'DA VERIFICARE'})[event]);
   });
 }

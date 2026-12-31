@@ -35,7 +35,7 @@ function engine(rows){
     sendPoll:async(jid,poll)=>calls.push({jid,poll})};
   const journal=()=>createBlobJournal({blobs,key,dryRun:false});
   const run=(eligible,state=journal())=>new Scheduler({sheet,wa,log,cfg:{...cfg,eligible},state}).tick();
-  return {calls,run,wa,journal,files,blobs,cfg};
+  return {sheet,calls,run,wa,journal,files,blobs,cfg};
 }
 function row(id,date){
   return {row:2,id,date,to:'1@g.us',text:id,status:'',note:'',action:''};
@@ -163,7 +163,87 @@ for(const event of ['edit','cancel','move','delete']){
       assert.equal(r.status,'INVIATO');
     }
     if(event==='edit')assert.equal(r.status,'BLOCCATO');
-    if(event==='cancel')assert.equal(r.status,'ANNULLATO');
+    if(event==='cancel'){assert.equal(r.status,'ANNULLATO');assert.match(r.note,/Già inviato a: 1@g.us/);}
     if(event==='delete')assert.equal(rows.length,0);
   });
 }
+
+import {needsWork} from '../pending-work.mjs';
+import {request} from '../public/app/api.js';
+import {normalizePhone} from '../../../wa-scheduler/src/util.js';
+import {normalizePhone as mobilePhone} from '../public/app/scheduler-utils.js';
+
+const instant=Date.UTC(2027,0,23,11), due='23/01/2027 12:00';
+test('prefisso senza + solo per cellulare italiano completo, parità PWA',()=>{
+  for(const fn of [normalizePhone,mobilePhone]){
+    assert.equal(fn(393331234567),'393331234567');
+    assert.equal(fn('3931234567'),'393931234567');
+    assert.equal(fn('00393331234567'),'393331234567');
+    assert.equal(fn('393331234567','44'),'44393331234567');
+  }
+});
+test('prenotazione fallita e testo corretto, un solo invio dopo riavvio',async t=>{
+  t.mock.method(Date,'now',()=>instant);
+  const r=row('id',due),{sheet,run,calls}=engine([r]);
+  const update=sheet.update;
+  sheet.update=async()=>false;
+  await assert.rejects(run(),{code:'SHEET_CLAIM'});
+  r.text='corretto';sheet.update=update;
+  await run();await run();
+  assert.deepEqual(calls.map(x=>x.text),['corretto']);
+  assert.equal(r.status,'INVIATO');
+});
+test('una prenotazione fallita non annulla lo storico parziale',async t=>{
+  t.mock.method(Date,'now',()=>instant);
+  const r=row('id',due),{sheet,run,calls,journal}=engine([r]);
+  const update=sheet.update;
+  sheet.update=async()=>false;
+  await assert.rejects(run(),{code:'SHEET_CLAIM'});
+  await journal().set(r.id,{sent:{'1@g.us':'ok'}});
+  r.text='corretto';sheet.update=update;
+  await run();assert.equal(r.status,'BLOCCATO');assert.equal(calls.length,0);
+});
+for(const phase of ['lookup','send','file','missing'])test('errore prima o durante il trasporto: '+phase,async t=>{
+  t.mock.method(Date,'now',()=>instant);
+  const r=row(['file','missing'].includes(phase)?'file-abc':'id',due);
+  const {run,wa,calls}=engine([r]);
+  let attempts=0;
+  const fail=()=>{throw Object.assign(Error('Connection Closed'),{output:{statusCode:428}})};
+  if(phase==='lookup'){
+    r.to='+393331234567';
+    wa.lookupNumber=async()=>++attempts===1?fail():'1@g.us';
+  } else if(phase==='send')wa.sendText=async()=>{attempts++;fail()};
+  else if(phase==='file')wa.loadAttachment=async()=>{
+    if(++attempts===1)throw Error('Timed Out');
+    return {name:'file.pdf',type:'application/pdf',buffer:Buffer.from('%PDF-')};
+  };
+  await run();
+  assert.equal(r.status,phase==='send'?'DA VERIFICARE':phase==='missing'?'ERRORE':'DA INVIARE');
+  await run();await run();
+  if(phase==='send')assert.equal(attempts,1);
+  assert.equal(calls.length,['file','lookup'].includes(phase)?1:0);
+  if(phase==='file')assert.equal(calls[0].file.name,'file.pdf');
+});
+for(const [date,to,text] of [['31/02/2027 10:00','1@g.us','hi'],[due,'','hi'],[due,'1@g.us','']]){
+  test('riga manuale errata, un solo avviso: '+[date,to,text],async t=>{
+    t.mock.method(Date,'now',()=>instant);
+    const r={...row('',date),to,text}, {run,sheet,calls}=engine([r]);
+    const needs=()=>needsWork([[r.date,r.to,r.text,r.status,r.note,r.id]],instant,false);
+    sheet.setIds=async([x])=>{r.id=x.id};
+    assert.ok(needs());await run();
+    assert.match(r.note,/^⚠ /);assert.equal(needs(),false);assert.equal(calls.length,0);
+    Object.assign(r,{date:due,to:'1@g.us',text:'ok'});
+    assert.ok(needs());await run();await run();assert.equal(calls.length,1);
+  });
+}
+test('PWA distingue un rifiuto certo da una risposta persa',async t=>{
+  let status=400;
+  t.mock.method(globalThis,'fetch',async()=>Response.json({error:'campi'},{status}));
+  await assert.rejects(request({action:'add'}),/^Error: rejected$/);
+  status=503;
+  await assert.rejects(request({action:'add'}),/^Error: unavailable$/);
+});
+test('riga futura di prova riconoscibile anche in modalità reale',()=>{
+  const id='00000000-0000-4000-8000-000000000001-sim';
+  assert.equal(messages([[due,'1@g.us','prova','','',id]]).upcoming[0].status,'SIMULAZIONE PROGRAMMATA');
+});

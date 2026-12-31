@@ -1,3 +1,4 @@
+import {retiredProbe} from '../../wa-scheduler/src/message-id.js';
 import {parseSheetDate} from '../../wa-scheduler/src/util.js';
 import {randomUUID,createHash} from 'node:crypto';
 import {isLiveId} from '../../wa-scheduler/src/message-id.js';
@@ -76,7 +77,7 @@ export function plan(rows,cfg,s,now=Date.now()){
     // A row still owned by the other journal cannot be consumed in this mode.
     if(foreign || (cfg.dryRun && isLiveId(id)))return;
     if(!pending.has(v)){
-      if(id!=='ritmo-collaudo-reale-01' && ['', 'DA INVIARE'].includes(status)){
+      if(id!==retiredProbe && ['', 'DA INVIARE'].includes(status)){
         const when=parseSheetDate(v[0],'Europe/Rome');
         if(when>now)wake(when);
       }
@@ -108,7 +109,7 @@ export async function schedule(db,cfg,read,send){
   if(!batch.length){
     const waiting=Object.values(retries);
     const idle=waiting.length?{retries,next,reason:s.rowReason||'RIGHE_INVARIATE',rowReason:s.rowReason}:next?{next}:{};
-    if(Object.keys(s).length||next){
+    if((Object.keys(s).length||next) && JSON.stringify(s)!==JSON.stringify(idle)){
       if(!await save(idle))return now+minute;
       if(s.completed && waiting.length)console.info('Ritmo: verifica righe',waiting.map(x=>[x.row,x.count]));
     }

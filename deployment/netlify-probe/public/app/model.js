@@ -93,10 +93,11 @@ export function messages(rows) {
     const when = readTime(raw);
     const status = String(state).trim().toUpperCase();
     const waiting = !status || status==='DA INVIARE' || status==='IN INVIO';
+    const simulation = waiting && status!=='IN INVIO' && /^(?:file-|poll-)?[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}-sim$/i.test(String(row[5]||''));
     const invalid = waiting && (!when || !splitRecipients(to).length || (!file && !String(text).trim()) || inconsistent || String(note).startsWith('⚠'));
     const issue = invalid || (!waiting && !['INVIATO','SIMULATO','SOSPESO','ANNULLATO','CANCELLATO','ELIMINATO'].includes(status));
     return { id:String(row[5]??''), ...when, to:String(to), text:String(text), file,poll, note:String(note), waiting, issue,
-      status:invalid?'DA CONTROLLARE':status || 'IN PROGRAMMA' };
+      simulation, status:invalid?'DA CONTROLLARE':simulation?'SIMULAZIONE PROGRAMMATA':status || 'IN PROGRAMMA' };
   });
   const upcoming = data.filter(x=>x.waiting).sort((a,b)=>(a.at??0)-(b.at??0));
   const history = data.filter(x=>!x.waiting).reverse().sort((a,b)=>(b.at??0)-(a.at??0));

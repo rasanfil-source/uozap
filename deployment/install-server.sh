@@ -12,7 +12,7 @@ if [[ $# -ne 1 ]]; then
 fi
 source_dir=$(realpath -- "$1")
 bundle_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-for required in package.json package-lock.json src/index.js; do
+for required in package.json package-lock.json ritmo-demo.html src/index.js; do
   [[ -f "$source_dir/$required" ]] || { echo "Manca $required" >&2; exit 1; }
 done
 [[ -x /usr/bin/node ]] || { echo 'Installa prima Node >=22.16 da una fonte ufficiale verificata.' >&2; exit 1; }
@@ -37,7 +37,7 @@ install -d -o ritmo -g ritmo -m 0750 /opt/ritmo
 for directory in src scripts web test; do
   cp -R -- "$source_dir/$directory" /opt/ritmo/
 done
-for file in package.json package-lock.json; do
+for file in package.json package-lock.json ritmo-demo.html; do
   install -o ritmo -g ritmo -m 0640 "$source_dir/$file" "/opt/ritmo/$file"
 done
 chown -R ritmo:ritmo /opt/ritmo

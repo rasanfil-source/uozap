@@ -5,7 +5,8 @@ import { formatLocal, looksLikePhone, normalizePhone, norm, parseSheetDate, rand
 
 const halted = r => ['ANNULLATO', 'CANCELLATO', 'ELIMINATO', 'SOSPESO'].includes(statusOf(r));
 const transientLookup = e => ['ETIMEDOUT','ECONNRESET','EAI_AGAIN','ENETUNREACH'].includes(e.code)
-  || e.name === 'TimeoutError' || [408,429,502,503,504].includes(e.output?.statusCode ?? e.response?.status)
+  || e.name === 'TimeoutError' || [408,428,429,500,502,503,504].includes(e.output?.statusCode ?? e.response?.status ?? e.status ?? e.code)
+  || ['ETIMEDOUT','ECONNRESET','EAI_AGAIN','ENETUNREACH'].includes(e.cause?.code)
   || /\b(?:timed? out|timeout)\b/i.test(e.message);
 const directRecipient = label => looksLikePhone(label) || /@(g\.us|s\.whatsapp\.net|lid)$/.test(label);
 const PENDING = new Set(['', 'DA INVIARE']);
@@ -83,7 +84,10 @@ export class Scheduler {
       // A suspended cloud batch belongs to the journal of its original mode.
       const claimMode = /^in corso · (live|prova) · /.exec(r.note)?.[1];
       if (statusOf(r) === 'IN INVIO' && claimMode && claimMode !== (this.cfg.dryRun ? 'prova' : 'live')) continue;
-      if (halted(r)) continue;
+      if (halted(r)) {
+        if (/^in corso · (live|prova) · /.test(r.note)) await this.#recordHalt(r);
+        continue;
+      }
       if (await this.#recover(r) === false) continue;
       usable.push(r);
     }
@@ -150,6 +154,20 @@ export class Scheduler {
   async #note(r, note) {
     if (r.note === note) return;
     if (await this.#rowWrite(() => this.sheet.update(r.id, { note }, r))) r.note = note;
+  }
+
+  // The operator owns the status. Replace only the matching reservation note.
+  async #recordHalt(row) {
+    const st = await this.state.get(row.id);
+    if (!st || st.fingerprint !== fingerprint(row, this.cfg.timezone)) return false;
+    const delivered = Object.keys(st.sent || {});
+    const parts = [];
+    if (delivered.length) parts.push((this.cfg.dryRun ? 'Simulato per: ' : 'Già inviato a: ') + delivered.join('; ') + '.');
+    if (st.inflight || st.finalStatus === 'DA VERIFICARE') parts.push(this.#uncertainNote(row, st));
+    if (!parts.length && st.reservation?.token === row.note)
+      parts.push('Prenotazione interrotta prima dell’invio.');
+    if (!parts.length) return false;
+    return this.#rowWrite(() => this.sheet.update(row.id, {note: parts.join(' ')}, row));
   }
 
   async #recover(r) {
@@ -242,7 +260,14 @@ export class Scheduler {
     const tz = this.cfg.timezone;
     const prev = await this.state.get(r.id) || {};
     const fp = fingerprint(r, tz);
-    if (prev.fingerprint && prev.fingerprint !== fp) {
+    // Only a pending row with a bare reservation can accept an edit.
+    // Once transport starts the reservation is cleared atomically with inflight.
+    const unstarted = prev.version === 3 && prev.reservation?.token &&
+      prev.reservation.dryRun === this.cfg.dryRun && !prev.inflight && !prev.inflightJid &&
+      !prev.finalStatus && !prev.decisionCode && !prev.decisions?.length && !prev.resumePending &&
+      !Object.keys(prev.sent || {}).length && !Object.keys(prev.jids || {}).length &&
+      !Object.keys(prev.labels || {}).length && PENDING.has(statusOf(r));
+    if (prev.fingerprint && prev.fingerprint !== fp && !unstarted) {
       await this.#finish(r, 'BLOCCATO', 'Contenuto, destinatari o data cambiati dopo la prenotazione: crea una NUOVA riga con ID vuoto. Il vecchio ID conserva lo storico.');
       return;
     }
@@ -256,6 +281,7 @@ export class Scheduler {
     if (expiredOnly || this.stopping) return;
     const token = `in corso · ${this.cfg.dryRun ? 'prova' : 'live'} · ${this.instanceId} · ${this.now()}`;
     const reservation = { token, dryRun: this.cfg.dryRun };
+    if (r.scope) r.scope.token = token;
     const sent = Object.assign(Object.create(null), prev.sent);
     const jids = Object.fromEntries(Object.entries(prev.jids || {}).filter(([, rec]) => sent[rec]));
     const labels = Object.assign(Object.create(null), prev.labels);
@@ -283,7 +309,12 @@ export class Scheduler {
       }
       try {
         attachment = await this.wa.loadAttachment(r.id);
-      } catch {
+      } catch (error) {
+        if (error.fatal) throw error;
+        if (transientLookup(error)) {
+          await this.#finish(r, 'DA INVIARE', 'Recupero allegato temporaneamente non disponibile. Riprovo entro il limite di ritardo.');
+          return;
+        }
         await this.#finish(r, 'ERRORE', 'Allegato non recuperabile. Nessun nuovo invio effettuato.');
         return;
       }
@@ -325,7 +356,11 @@ export class Scheduler {
       await this.guard.assert();
       if (!(await this.#claimValid(r, token))) {
         const changed = await this.sheet.get(r.id);
-        if (!changed || halted(changed)) return;
+        if (!changed) return;
+        if (halted(changed)) {
+          if (changed.note === token) await this.#recordHalt(changed);
+          return;
+        }
         await this.#finish(r, 'BLOCCATO', 'Riga modificata o prenotazione cambiata durante l\'invio. Verifica lo storico prima di riprendere.'); return;
       }
       if (this.stopping && this.cfg.continueAfterTimeBudget) {
@@ -404,6 +439,8 @@ export class Scheduler {
   async #writeResult(r, status, note) {
     try {
       if (await this.sheet.update(r.id, { status, note }, undefined, r.scope) !== false) return;
+      const current = await this.sheet.get(r.id);
+      if (current && halted(current) && current.note === r.scope?.token && await this.#recordHalt(current)) return;
     } catch {
       // The journal remains authoritative. Never re-send because a status write failed.
     }

@@ -15,11 +15,14 @@ if(!await session.get('sessions/ritmo'))throw Error('Sessione di origine assente
 const current=await session.get('locks/ritmo');
 if(current!==marker){const claimed=await session.set('locks/ritmo',marker,{onlyIfNew:true});if(!claimed.modified)throw new Error('Sessione ancora in uso: migrazione rinviata');}
 let count=0;
-for(const name of [sessionName,'ritmo-message-journal','ritmo-pairing-notices']) {
+for(const name of [sessionName,'ritmo-message-journal','ritmo-pairing-notices','ritmo-attachments','ritmo-control']) {
   const from=source(name),to=target(name);
   for await(const page of from.list({paginate:true})) for(const blob of page.blobs){
     if(blob.key.startsWith('locks/'))continue;
+    // Keep idempotency records, but never start a queue or copy an active lease.
+    if(name==='ritmo-control' && blob.key!=='lists' && !blob.key.startsWith('drafts/'))continue;
     const record=await from.get(blob.key);const existing=await to.get(blob.key);
+    if(record===null)throw new Error('Origine cambiata durante la copia');
     if(existing!==null && existing!==record)throw new Error('Destinazione contiene uno stato diverso: nessuna sovrascrittura');
     if(existing===null){const result=await to.set(blob.key,record,{onlyIfNew:true});if(!result.modified)throw new Error('Conflitto durante copia');}
     if(await to.get(blob.key)!==record)throw new Error('Verifica copia fallita');count++;

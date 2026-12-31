@@ -88,3 +88,12 @@ test('archivio lungo: un riepilogo, proprietà in blocchi e nessun duplicato',()
   script.avvisa_(incidents([],{}));
   assert.equal(data.size,2);
 });
+
+test('avviso manuale una sola volta, senza contenuto privato',()=>{
+  const {script,mail}=setup();
+  const data=incidents([['x','private','private','','⚠ private','id']],{});
+  script.avvisa_(data);script.avvisa_(data);
+  assert.equal(mail.length,1);
+  assert.match(mail[0][2],/RIGA DA CONTROLLARE/);
+  assert.doesNotMatch(mail[0][2],/private/);
+});

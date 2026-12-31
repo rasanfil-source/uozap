@@ -9,7 +9,7 @@ import { createDashboard } from '../src/dashboard.js';
 import { State } from '../src/state.js';
 import { formatLocal } from '../src/util.js';
 
-const cfg = () => ({dataDir:fs.mkdtempSync(path.join(os.tmpdir(),'ritmo-ui-')),timezone:'Europe/Rome',dryRun:true,sheetId:'fake-sheet'});
+const cfg = () => ({dataDir:fs.mkdtempSync(path.join(os.tmpdir(),'ritmo-ui-')),timezone:'Europe/Rome',maxLateMs:7200000,dryRun:true,sheetId:'fake-sheet'});
 async function fixture(t,options={}) {
   const app=await createDashboard({cfg:cfg(),demo:true,...options});
   await new Promise(resolve=>app.server.listen(0,'127.0.0.1',resolve));
@@ -64,6 +64,11 @@ test('una modifica non confermata da Fogli non produce una conferma locale',asyn
   }};
   const f=await fixture(t,{demo:false,token:'a'.repeat(48),sheet});
   const retry=()=>f.request('/api/messages/a/retry',{method:'POST',body:'{}'});
+  assert.match((await (await retry()).json()).error,/Orario non valido/);
+  row.date='01/01/2020 10:00';
+  assert.match((await (await retry()).json()).error,/ritardo massimo/);
+  assert.equal(attempts,0);
+  row.date=formatLocal(Date.now(),'Europe/Rome').slice(0,16);
   const result=await retry();
   assert.equal(result.status,400);
   assert.match((await result.json()).error,/aggiorna/i);

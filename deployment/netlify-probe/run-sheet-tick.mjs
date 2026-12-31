@@ -1,3 +1,4 @@
+import {retiredProbe} from '../../wa-scheduler/src/message-id.js';
 import { maxLateMs } from './timing.mjs';
 import { formatLocal } from '../../wa-scheduler/src/util.js';
 import { Scheduler } from '../../wa-scheduler/src/scheduler.js';
@@ -28,7 +29,7 @@ export async function runSheetTick({ eligible, env, blobs, journal, key, bufferJ
   sheet.readMessages = async () => {
     const result = await readMessages();
     // Never let the retired pairing probe become a real scheduled message.
-    const rows = result.rows.filter(row => row.id !== 'ritmo-collaudo-reale-01');
+    const rows = result.rows.filter(row => row.id !== retiredProbe);
     return { ...result, rows };
   };
   return withNetlifySession({ blobs, key, sessionId: 'ritmo', bufferJSON, leaseMs }, async store => {

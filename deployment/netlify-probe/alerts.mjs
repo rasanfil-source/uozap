@@ -13,6 +13,8 @@ export function incidents(rows, state) {
   }
   rows?.forEach((v,i)=>{
     const status=String(v[3]||'').trim().toUpperCase();
+    if((!status || status==='DA INVIARE') && String(v[4]||'').startsWith('⚠ '))
+      events.push({id:tag([v[5]||i+2,v[0],v[4]]),row:i+2,status:'RIGA DA CONTROLLARE'});
     if(terminal.has(status))events.push({id:tag([v[5]||i+2,v[0],status]),row:i+2,status});
   });
   return {events, complete:Array.isArray(rows)};

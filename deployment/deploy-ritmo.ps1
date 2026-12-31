@@ -51,7 +51,7 @@ try {
   Push-Location $project
   $entered=$true
   $arguments=@('deploy','--build','--skip-functions-cache','--context','production','--site',$siteId,'--json','--message',"Ritmo $Target authenticated scheduler")
-  if($Production){$arguments+='--prod'}
+  $arguments+='--prod'
   & $cli @arguments
   if($LASTEXITCODE -ne 0){throw "Deployment failed: $LASTEXITCODE"}
 } finally {

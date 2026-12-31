@@ -2,10 +2,25 @@ import {refreshAlarm} from '../alarm.mjs';
 import {safetyMinutes} from '../timing.mjs';
 import {config as clockConfig} from './clock.mjs';
 import {migrate,availableLegacy,availableLists,revision,ListError,LIMIT} from '../sheet-lists.mjs';
-async function sheetClient(){
+import {snapshot,summary,reset} from '../economy.mjs';
+import { verifyMachine, engineRequest } from '../machine-auth.mjs';
+import { controls, readSettings, store, sessionKey } from '../engine-state.mjs';
+import { sheetValues } from '../lite-sheet.mjs';
+import { sessionEnvelope } from '../session-envelope.mjs';
+import { createHash, randomUUID } from 'node:crypto';
+import { attachmentStore, MAX_FORM_BYTES, validateAttachment } from '../attachments.mjs';
+import { parseSheetDate, normalizePhone, splitRecipients } from '../../../wa-scheduler/src/util.js';
+import { normalizePoll } from '../../../wa-scheduler/src/poll.js';
+import { messageId } from '../../../wa-scheduler/src/message-id.js';
+import { saveList } from '../save-list.mjs';
+async function googleSheet(){
   const {GoogleSheet}=await import('../../../wa-scheduler/src/sheet.js');
-  return new GoogleSheet({sheetId:process.env.SHEET_ID},{},{credentialsJson:process.env.GOOGLE_SERVICE_ACCOUNT_JSON,sheetsOnly:true}).api.spreadsheets;
+  const tabs={messages:'Messaggi',contacts:'Rubrica',groups:'Gruppi'};
+  const log={info(){},warn(){},sheetWrite(stage,status){console.warn('Ritmo: scrittura foglio',stage,status)}};
+  return new GoogleSheet({sheetId:process.env.SHEET_ID,tabs},log,
+    {credentialsJson:process.env.GOOGLE_SERVICE_ACCOUNT_JSON,sheetsOnly:true});
 }
+async function sheetClient(){return (await googleSheet()).api.spreadsheets;}
 async function contacts(){
   const source=await controls().get('lists',{type:'json'})||{};
   if(!Number.isInteger(source._sheetId))return availableLegacy(source);
@@ -13,25 +28,17 @@ async function contacts(){
   const result=await api.values.batchGetByDataFilter({spreadsheetId:process.env.SHEET_ID,requestBody:{valueRenderOption:'FORMULA',dataFilters:[{gridRange:{sheetId:source._sheetId,startColumnIndex:0,endColumnIndex:4}}]}});
   return availableLists(result.data.valueRanges?.[0]?.valueRange?.values||[]);
 }
-import {snapshot,summary,reset} from '../economy.mjs';
-import { verifyMachine, engineRequest } from '../machine-auth.mjs';
-import { controls, readSettings, store, sessionKey } from '../engine-state.mjs';
-import { sheetValues } from '../lite-sheet.mjs';
-import { sessionEnvelope } from '../session-envelope.mjs';
-import { parseSheetDate } from '../../../wa-scheduler/src/util.js';
-import { createHash, randomUUID } from 'node:crypto';
-import { attachmentStore, MAX_FORM_BYTES, validateAttachment } from '../attachments.mjs';
-import { normalizePhone, splitRecipients } from '../../../wa-scheduler/src/util.js';
-import { normalizePoll } from '../../../wa-scheduler/src/poll.js';
-import { messageId } from '../../../wa-scheduler/src/message-id.js';
-import { saveList } from '../save-list.mjs';
 const headers={'cache-control':'no-store','x-content-type-options':'nosniff'};
-function queueInfo(rows) {
+export function queueInfo(rows) {
   if(!rows)return null;
   const pending=rows.filter(v=>v.slice(0,3).some(x=>String(x??'').trim()) &&
     (['','DA INVIARE','IN INVIO'].includes(String(v[3]||'').trim().toUpperCase()) ||
       (String(v[3]||'').trim().toUpperCase()==='DA VERIFICARE' && v[6])));
-  const due=pending.filter(v=>parseSheetDate(v[0],'Europe/Rome')<=Date.now()).length;
+  const now=Date.now();
+  const due=pending.filter(v=>{
+    const time=parseSheetDate(v[0],'Europe/Rome');
+    return time!==null && time<=now;
+  }).length;
   const manual=pending.filter(v=>!String(v[5]??'').trim()).length;
   return {count:pending.length,due,manual,version:createHash('sha256').update(JSON.stringify([pending,due])).digest('hex')};
 }
@@ -42,9 +49,7 @@ async function markManualRows(simulation) {
   // Preserve the original mode even when an edit happened during a pause.
   const unmarked=rows=>rows.filter(r=>!r.id && ['', 'DA INVIARE'].includes(r.status.trim().toUpperCase())
     && (r.date || r.to.trim() || r.text.trim()));
-  const {GoogleSheet}=await import('../../../wa-scheduler/src/sheet.js');
-  const sheet=new GoogleSheet({sheetId:process.env.SHEET_ID,tabs:{messages:'Messaggi'}},{},
-    {credentialsJson:process.env.GOOGLE_SERVICE_ACCOUNT_JSON,sheetsOnly:true});
+  const sheet=await googleSheet();
   const rows=unmarked((await sheet.readMessages()).rows);
   if(!rows.length)return;
   await sheet.setIds(rows.map(r=>({...r,id:messageId(randomUUID(),{simulation})})));
@@ -137,8 +142,7 @@ export default async function(request,context) {
         try { poll = normalizePoll({name:data.text,values:data.poll.values}); }
         catch { return new Response(null,{status:400,headers}); }
       }
-      const { GoogleSheet }=await import('../../../wa-scheduler/src/sheet.js');
-      const sheet=new GoogleSheet({sheetId:process.env.SHEET_ID,tabs:{messages:'Messaggi',contacts:'Rubrica',groups:'Gruppi'}},{info(){},warn(){}},{credentialsJson:process.env.GOOGLE_SERVICE_ACCOUNT_JSON,sheetsOnly:true});
+      const sheet=await googleSheet();
       const current = await readSettings(controls());
       if(data.settingsVersion !== undefined && data.settingsVersion !== current.version)
         throw Object.assign(new ListError('Impostazioni cambiate. Aggiorna il pannello e riapri la composizione.'),{code:'SETTINGS_CHANGED'});
@@ -180,8 +184,9 @@ export default async function(request,context) {
     let alarmOk=true;
     if(['add','settings','reset-auto'].includes(data.action)){
       // Reserve time for the response even after a slow append. Keep the refresh alive where supported.
-      const remaining=Math.max(1,Math.min(1500,16500-(Date.now()-started)));
-      const task=refreshAlarm();
+      const budget=Math.max(1,16500-(Date.now()-started));
+      const remaining=Math.min(5000,budget);
+      const task=refreshAlarm(budget);
       context?.waitUntil?.(task);
       let timer;
       try{alarmOk=await Promise.race([task,new Promise(resolve=>{timer=setTimeout(()=>resolve(false),remaining)})]);}

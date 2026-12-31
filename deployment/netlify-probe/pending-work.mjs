@@ -1,3 +1,4 @@
+import {retiredProbe} from '../../wa-scheduler/src/message-id.js';
 import { parseSheetDate, splitRecipients } from '../../wa-scheduler/src/util.js';
 import { isLiveId } from '../../wa-scheduler/src/message-id.js';
 import { parsePollCell } from '../../wa-scheduler/src/poll.js';
@@ -20,7 +21,7 @@ export function pendingRows(values,now,dryRun) {
 export function needsWork(values,now=Date.now(),dryRun) {
   return values.some(v=> {
     const id=String(v[5]??'').trim();
-    if((dryRun && isLiveId(id)) || id==='ritmo-collaudo-reale-01') return false;
+    if((dryRun && isLiveId(id)) || id===retiredProbe) return false;
     const to=String(v[1]??'').trim(), text=String(v[2]??'').trim();
     if(!v[0] && !to && !text) return false;
     const status=String(v[3]||'').trim().toUpperCase();
@@ -29,11 +30,16 @@ export function needsWork(values,now=Date.now(),dryRun) {
       if (mode && mode !== (dryRun ? 'prova' : 'live')) return false;
     }
     if(status==='IN INVIO' || (status==='DA VERIFICARE' && /^(RICEVUTO|NON RICEVUTO) [a-f0-9]{8}$/.test(String(v[6]||'')))) return true;
+    if(['ANNULLATO','SOSPESO','CANCELLATO','ELIMINATO'].includes(status))
+      return !!id && String(v[4]||'').startsWith('in corso · '+(dryRun?'prova':'live')+' · ');
     if(status && status!=='DA INVIARE') return false;
     const date=parseSheetDate(v[0],'Europe/Rome');
     // A future manual live row only needs an alarm. Assign its ID when it becomes due.
-    if(!id) return dryRun!==false || (date!==null && date<=now && !!to && !!text);
     const warned=String(v[4]??'').startsWith('⚠ ');
+    if(!id) {
+      if(date===null || !splitRecipients(to).length || !text) return !warned && (dryRun!==false || date===null || date<=now);
+      return dryRun!==false || date<=now;
+    }
     const action=String(v[6]??'').trim();
     if(/^ALLEGATO:/i.test(action) && (!id.startsWith('file-') || action!=='ALLEGATO:'+id))return !warned;
     let poll;

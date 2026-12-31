@@ -161,8 +161,9 @@ function showDetail(row){
   }
   if(row.note)host.append(el('p','detail-note',row.note));
   if(['ERRORE','PARZIALE'].includes(row.status) && !row.uncertain){const retry=el('button','button quiet','Rimetti in programma i destinatari mancanti');retry.onclick=async()=>{try{await post(`/api/messages/${row.id}/retry`,{});$('#detail-dialog').close();toast('Messaggio rimesso in programma.');await refresh();}catch(e){toast(e.message);}};host.append(retry);}
-  $('#duplicate-message').disabled=Boolean(row.uncertain) || row.status==='IN INVIO';
-  $('#duplicate-message').title=row.uncertain?'Risolvi prima l’esito incerto':'';
+  const complex = row.poll || row.pollError || /^(file|poll)-/.test(row.id) || /^ALLEGATO:/i.test(row.action||'');
+  $('#duplicate-message').disabled=Boolean(complex || row.uncertain) || row.status==='IN INVIO';
+  $('#duplicate-message').title=complex?'Ricrea il sondaggio o ricarica il file dal pannello cloud.':row.uncertain?'Risolvi prima l’esito incerto':'';
   if(!$('#detail-dialog').open)$('#detail-dialog').showModal();
 }
 document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>{view=b.dataset.view;selectedDay=null;filter='all';renderView();});

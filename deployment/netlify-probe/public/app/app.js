@@ -361,7 +361,7 @@ function messageCard(row) {
   const preview=el('span','preview',(row.poll?'Sondaggio · ':row.file?'Allegato · ':'')+(row.text || (row.file?'Senza didascalia':'Testo mancante')));
   preview.dir='auto';
   summary.append(head,preview);
-  if(row.issue || !row.waiting || row.status==='IN INVIO') {
+  if(row.issue || !row.waiting || row.status==='IN INVIO' || row.simulation) {
     summary.append(el('span',row.issue?'result issue':'result',statusText(row.status)));
   } else if(row.at < Date.now()-120000) summary.append(el('span','result issue','Orario superato'));
   card.append(avatar(row.to),summary);
@@ -526,6 +526,7 @@ $('composer').onsubmit=async event=>{
       result=await request(data.list?{...data,to:''}:data);
     } catch (e) {
       if(e.message==='login'){unavailable(e);return;}
+      if(e.message==='rejected') return error('Messaggio non salvato. Controlla orario, destinatari e testo.');
       if(e.message==='revision'){
         clearList();selected=[];catalog=undefined;drawChips();
         return error('Lista modificata o non valida. Controllala e selezionala di nuovo.');

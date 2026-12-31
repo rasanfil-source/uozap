@@ -1,3 +1,10 @@
+# 3.3.1 · candidata del 31 dicembre 2026
+
+- Ripresa dopo prenotazione fallita, note di consegna dopo annullamento, errori temporanei di ricerca e recupero file. Conservata la verifica manuale degli esiti incerti.
+- Avvisi per righe manuali errate, normalizzazione dei cellulari italiani, identificativi a blocchi al cambio modalità e controllo dei duplicati nel pannello.
+- Rifiuti di salvataggio espliciti in PWA, indicazione delle simulazioni future, limite di 4000 caratteri nella dashboard locale e protezione dalla copia incompleta di file e sondaggi.
+- Installatore Linux completo di demo. Migrazione e manifesto del pacchetto aggiornati. Nessuna modifica alle dipendenze.
+
 # 30 dicembre 2026 · aggiornamenti su main
 
 - Cloud e worker conservano la scadenza durante la pausa, verificano il destinatario «Me stesso» e trattano una conferma WhatsApp priva di ID come incerta.

@@ -193,7 +193,7 @@ export class GoogleSheet {
 
   // Bind first, then verify the bound row. A move during binding can only
   // cause a failed match. The write itself addresses the metadata ID.
-  async #bindRow(row, report) {
+  async #bindRows(rows, report) {
     const api = this.api.spreadsheets;
     const spreadsheetId = this.id;
     if (this.messageSheetId === undefined) {
@@ -201,22 +201,30 @@ export class GoogleSheet {
       this.messageSheetId = meta.data.sheets.find(s => s.properties.title === this.cfg.tabs.messages)?.properties.sheetId;
       if (this.messageSheetId === undefined) throw new Error('Scheda messaggi assente');
     }
-    const dimensionRange = {sheetId:this.messageSheetId, dimension:'ROWS', startIndex:row-1, endIndex:row};
+    const requests = rows.map(row => ({createDeveloperMetadata:{developerMetadata:{
+      metadataKey:'ritmo-write', visibility:'PROJECT',
+      location:{dimensionRange:{sheetId:this.messageSheetId, dimension:'ROWS', startIndex:row-1, endIndex:row}}
+    }}}));
     await this.budget.take('write');
-    const bind = await api.batchUpdate({spreadsheetId, requestBody:{requests:[
-      {createDeveloperMetadata:{developerMetadata:{metadataKey:'ritmo-write', visibility:'PROJECT', location:{dimensionRange}}}}
-    ]}}).catch(error => { report('ASSOCIAZIONE', error); throw error; });
-    const metadataId = bind.data.replies?.[0]?.createDeveloperMetadata?.developerMetadata?.metadataId;
-    if (!Number.isSafeInteger(metadataId) || metadataId < 1) {
+    const bind = await api.batchUpdate({spreadsheetId, requestBody:{requests}})
+      .catch(error => { report('ASSOCIAZIONE', error); throw error; });
+    const ids = (bind.data.replies || []).map(x => x.createDeveloperMetadata?.developerMetadata?.metadataId);
+    if (ids.length !== rows.length || new Set(ids).size !== rows.length || ids.some(id => !Number.isSafeInteger(id) || id < 1)) {
       report('RIFERIMENTO_ASSENTE');
       throw Error('Riferimento riga non valido');
     }
-    const dataFilter = {developerMetadataLookup:{metadataId}};
-    return { dataFilter, release: async () => {
-      await this.#retry(() => api.batchUpdate({spreadsheetId, requestBody:{requests:[
-        {deleteDeveloperMetadata:{dataFilter}}
-      ]}}), 'rilascio riferimento riga', 'write').catch(error => { report('RILASCIO', error); throw error; });
-    } };
+    const filters = ids.map(metadataId => ({developerMetadataLookup:{metadataId}}));
+    return { dataFilter:filters[0], filters, release: async () => {
+      try {
+        await this.budget.take('write');
+        await api.batchUpdate({spreadsheetId, requestBody:{
+          requests:filters.map(dataFilter => ({deleteDeveloperMetadata:{dataFilter}}))
+        }});
+      } catch (error) {
+        report('RILASCIO', error);
+        this.log?.warn?.('Riferimento temporaneo non rimosso dal foglio.');
+      }
+    }};
   }
 
   async #writeRow(row, matches, values, scope) {
@@ -227,7 +235,7 @@ export class GoogleSheet {
       this.log?.sheetWrite?.(stage, Number.isInteger(http) && http >= 400 && http < 600 ? http : 0);
     };
     // Reuse only the row reference, never its contents or the ID lookup.
-    const binding = scope?.binding ?? await this.#bindRow(row, report);
+    const binding = scope?.binding ?? await this.#bindRows([row], report);
     if (scope) scope.binding = binding;
     const { dataFilter } = binding;
     let stage = 'LETTURA';
@@ -260,11 +268,41 @@ export class GoogleSheet {
   }
 
   async setIds(items) {
-    for (const item of items) {
-      const matches = v => !String(v[5] ?? '').trim() && item.date === (v[0] ?? '')
-        && item.to === String(v[1] ?? '') && item.text === String(v[2] ?? '');
-      await this.#writeRow(item.row, matches, [null,null,null,null,null,item.id]);
+    const matches = (item,v) => !String(v[5] ?? '').trim() && item.date === (v[0] ?? '')
+      && item.to === String(v[1] ?? '') && item.text === String(v[2] ?? '')
+      && String(v[3] ?? '').trim().toUpperCase() === String(item.status ?? '').trim().toUpperCase()
+      && String(v[6] ?? '').trim() === (item.action || '');
+    if (items.length === 1) {
+      const [item] = items;
+      return this.#writeRow(item.row, v => matches(item,v), [null,null,null,null,null,item.id]);
     }
+    const api = this.api.spreadsheets.values, spreadsheetId = this.id;
+    for (let start=0; start<items.length; start+=100) {
+      const group = items.slice(start,start+100);
+      const binding = await this.#bindRows(group.map(item => item.row), stage => this.log?.sheetWrite?.(stage,0));
+      try {
+        await this.budget.take('write');
+        const result = await this.#retry(() => api.batchGetByDataFilter({spreadsheetId, requestBody:{
+          dataFilters:binding.filters, majorDimension:'ROWS', valueRenderOption:'UNFORMATTED_VALUE', dateTimeRenderOption:'SERIAL_NUMBER'
+        }}), 'verifica righe manuali');
+        // Results can arrive out of order. Never use a positional fallback.
+        const byId = new Map();
+        for (const range of result.data.valueRanges || []) {
+          const id = range.dataFilters?.[0]?.developerMetadataLookup?.metadataId;
+          if (!id || byId.has(id) || range.dataFilters.length !== 1 || range.valueRange?.values?.length !== 1)
+            throw Error('Riferimenti righe ambigui');
+          byId.set(id, range.valueRange.values[0]);
+        }
+        const data = binding.filters.map((dataFilter,i) => {
+          const v = byId.get(dataFilter.developerMetadataLookup.metadataId);
+          if (!v || !matches(group[i],v)) throw Error('Riga manuale cambiata');
+          return {dataFilter, majorDimension:'ROWS', values:[[null,null,null,null,null,group[i].id]]};
+        });
+        const written = await api.batchUpdateByDataFilter({spreadsheetId,requestBody:{valueInputOption:'RAW',data}});
+        if (written.data.totalUpdatedRows !== group.length) throw Error('Assegnazione ID non confermata');
+      } finally { await binding.release(); }
+    }
+    return true;
   }
 
   /**

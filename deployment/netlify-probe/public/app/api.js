@@ -14,6 +14,7 @@ export async function request(payload) {
       ...(payload ? {body:JSON.stringify(payload)} : {})
     });
     if([401,403,404].includes(res.status)) throw new Error('login');
+    if(res.status===400 && payload?.action==='add') throw new Error('rejected');
     if(res.status===409){
       const conflict=await res.json().catch(()=>({}));
       if(conflict?.code==='LIST_CHANGED')throw new Error('revision');

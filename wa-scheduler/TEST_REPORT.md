@@ -1,8 +1,33 @@
-# Verifica di Ritmo · 30 dicembre 2026
+# Verifica di Ritmo · 31 dicembre 2026
 
 ## Collaudo ripetibile senza pubblicare
 
-Linux, Node 22.24.0 e Chromium. Su questa revisione sono passati 119 test del worker e 94 test cloud, senza salti. La verifica Playwright è separata dai 213 test Node.
+Linux, Node 22.24.0 e Chromium. Su questa revisione sono passati 122 test del worker e 109 test cloud, senza salti. La verifica Playwright è separata dai 231 test Node.
+
+### Fase 11 · Ripresa e integrità degli invii
+
+| Prova | Prima | Con la 3.3.1 |
+|---|---|---|
+| Modifica dopo prenotazione fallita senza storico | BLOCCATO | Un invio del testo corretto. Con storico parziale la modifica resta bloccata. |
+| Annullamento o sospensione durante il trasporto | Nota di prenotazione obsoleta | Stato conservato e destinatari già serviti in Esito. La nota richiede ID univoco e contenuto invariato. |
+| Errore 428 in ricerca o dopo avvio trasporto | Ricerca in ERRORE | Ricerca ripetibile. Esito del trasporto incerto in DA VERIFICARE, senza reinvio. |
+| Timeout durante il recupero del file | ERRORE | Nuovo tentativo entro i limiti esistenti. File assente in ERRORE. |
+| Righe manuali senza ID con data illeggibile o scadute e incomplete | Ignorate | Avviso sul foglio e segnalazione deduplicata nel successivo controllo GAS. |
+| Numero mobile italiano con 39 senza segno + | Prefisso duplicato | Riconosciuta la forma 39 seguita da dieci cifre che iniziano per 3. Per gli altri formati internazionali usare + o 00 e celle di testo. |
+
+### Fase 12 · Fogli e interfacce
+
+- Cambio modalità simulato su 17 e 40 righe. Le 51 e 120 scritture precedenti diventano tre per gruppo fino a 100 righe, senza attesa del limitatore nelle due prove. I riferimenti di riga restano validi dopo un riordino. Una discordanza rilevata prima della scrittura interrompe il gruppo. La lettura e la scrittura restano operazioni distinte. I tempi reali di Google non sono misurati.
+- La pulizia fallita dei metadati viene registrata separatamente. Controllare eventuali segnalazioni RILASCIO. Le date non valide sono escluse dal conteggio degli arretrati.
+- La PWA distingue un rifiuto 400 da una risposta persa. Per prevenire duplicati il pannello effettua una lettura di controllo prima del salvataggio e conserva nella scheda solo l’ID di una richiesta incerta. Rivedere il foglio prima di confermare una nuova programmazione.
+- GAS rimane primario con verifica ogni 30 minuti. Il motore attende la conferma fino a 5 secondi, entro il tempo residuo. Risposta simulata dopo 3 secondi confermata.
+
+### Fase 13 · Distribuzione e limiti del collaudo
+
+- Copia isolata dei file previsti dall’installatore Linux, inclusa la demo. Controllo sintattico e 122 test con dipendenze locali. Nessuna installazione di sistema.
+- Manifesto del pacchetto controllato sui file locali. PowerShell assente, quindi creazione dello ZIP ed esecuzione degli script PowerShell restano da verificare. Nome archivio derivato dalla versione del worker.
+- Migrazione simulata su archivi in memoria con allegati, liste, richieste e registro. Una destinazione divergente resta protetta. La migrazione è uno strumento iniziale e non va eseguita per aggiornare un motore già operativo.
+- Nessun deploy, messaggio reale o accesso ai servizi di produzione. Verificare crediti e scadenze prima di valutare la ripresa. Per le righe già scadute o incerte verificare lo storico per destinatario.
 
 ### Fase 8 · Continuità del servizio
 
@@ -10,7 +35,7 @@ Le prove in [resilience.test.mjs](../deployment/netlify-probe/test/resilience.te
 
 Verificati passaggio gennaio/febbraio e cambi d’ora di marzo e ottobre 2027. Per i file e i sondaggi il riavvio riprende il secondo destinatario solo se il primo successo è registrato. In assenza di conferma resta DA VERIFICARE. Altre prove coprono modifica, annullamento, riordino e rimozione fra destinatari. Una sessione sintetica viene ripristinata dopo l’arresto senza riscrivere il record. Nessun accesso alla sessione WhatsApp reale.
 
-### Fase 9 · Costi e manutenzione
+### Fase 9 · Costi e manutenzione (misure del 30 dicembre)
 
 - Il pannello e la PWA ricevono l’intervallo dal codice del timer incluso nel motore. Con GAS non configurato mostrano la configurazione incompleta senza dedurre che il timer sia al minuto. Verificati i due intervalli in Chromium e nelle prove Node.
 - Il 30 dicembre, dalle 00:14 alle 23:00 circa (Roma), dopo il passaggio al controllo semiorario, Netlify ha registrato 404 richieste al motore e 690 al pannello, circa 3,75 MB complessivi, 45 controlli clock, 100 richieste wake e 25 avvii dispatch-background. È una finestra della produzione precedente a questa revisione. Le chiamate non equivalgono a consegne o crediti. Il tempo fatturato dei lavori in background non è stato determinato.
@@ -21,7 +46,7 @@ Verificati passaggio gennaio/febbraio e cambi d’ora di marzo e ottobre 2027. P
 
 ### Fase 10 · Candidata per il 24 gennaio 2027
 
-L’identificativo della candidata è lo SHA completo del commit di consolidamento delle fasi 8–10. Annotarlo insieme all’esito dei test. Non usare automaticamente un main successivo. In caso di differenze confrontare le revisioni e ripetere i test sul codice da pubblicare. Nessuna pubblicazione è automatica.
+L’identificativo della candidata è lo SHA completo del commit di consolidamento delle fasi 11–13. Annotarlo insieme all’esito dei test. Non usare automaticamente un main successivo. In caso di differenze confrontare le revisioni e ripetere i test sul codice da pubblicare. Nessuna pubblicazione è automatica.
 
 - [x] Worker, cloud, controllo sintattico, Chromium, configurazioni locali Engine e Panel, audit dipendenze e prova di sessione simulata.
 - [ ] Confrontare SHA, versioni attive e dati sui consumi della settimana di osservazione. Controllare crediti disponibili e quote effettive prima di intervenire.

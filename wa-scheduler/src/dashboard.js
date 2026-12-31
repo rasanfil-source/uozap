@@ -109,7 +109,7 @@ export async function createDashboard({ cfg = loadConfig(), demo = false, sheet:
         const contacts = demo ? [ ['Mario', 'Persona'], ['Anna', 'Persona'], ['Luca', 'Persona'], ['Laura', 'Persona'], ['Giulia', 'Persona'], ['Gruppo volontari', 'Gruppo'], ['Equipe organizzativa', 'Gruppo'] ] : [...await sheet.readRubrica({display:true})].map(([name, value]) => [name, /@g\.us$/.test(value) || !/^[+\d]/.test(value) ? 'Gruppo o alias' : 'Persona']);
         const enriched = rows.filter(r => r.to || r.text || r.date).map(r => {
           const s = stateFor(r.id, st);
-          return { ...r, when: parseSheetDate(r.date, cfg.timezone), delivered: Object.keys(s?.sent || {}), uncertain: s?.inflight || null, decisionCode: s?.inflightJid ? s.decisionCode || null : null };
+          return { ...r, status: r.status.trim().toUpperCase(), when: parseSheetDate(r.date, cfg.timezone), delivered: Object.keys(s?.sent || {}), uncertain: s?.inflight || null, decisionCode: s?.inflightJid ? s.decisionCode || null : null };
         });
         json(res, 200, { demo, dryRun: cfg.dryRun, timezone: cfg.timezone, ready: demo ? false : runtime.ready && Date.now() - runtime.updatedAt < 90000,
           lastCompleted:runtime.lastCompleted, workerAlive: !demo && Date.now() - runtime.updatedAt < 90000, rows: enriched, contacts,
@@ -121,7 +121,7 @@ export async function createDashboard({ cfg = loadConfig(), demo = false, sheet:
         readRuntime();
         if (url.pathname === '/api/messages') {
           const { date, to, text, id } = payload;
-          if (typeof date !== 'string' || typeof to !== 'string' || typeof text !== 'string' || !splitRecipients(to).length || !text.trim() || text.length > 40000 || !/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/.test(id || '')) throw new Error('Completa data, destinatari e testo.');
+          if (typeof date !== 'string' || typeof to !== 'string' || typeof text !== 'string' || !splitRecipients(to).length || !text.trim() || text.length > 4000 || !/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/.test(id || '')) throw new Error('Completa data, destinatari e testo.');
           const when = parseSheetDate(date, cfg.timezone);
           if (when === null || when <= Date.now()) throw new Error('Scegli un orario futuro e valido nel fuso indicato.');
           cache = null;
@@ -152,7 +152,9 @@ export async function createDashboard({ cfg = loadConfig(), demo = false, sheet:
           if (demo) { row.action = action; row.note = 'Decisione registrata nella demo. Nessun invio reale.'; row.status = 'DA INVIARE'; delete demoStates[row.id]; }
           else await update({ action });
         } else {
-          if (st?.inflight || !['ERRORE', 'PARZIALE'].includes(row.status)) throw new Error('Questo messaggio richiede una verifica o una nuova programmazione.');
+          if (st?.inflight || !['ERRORE', 'PARZIALE'].includes(row.status.trim().toUpperCase())) throw new Error('Questo messaggio richiede una verifica o una nuova programmazione.');
+          const due = st?.resumeAt || parseSheetDate(row.date, cfg.timezone);
+          if (!due || Date.now() - due > cfg.maxLateMs) throw new Error('Orario non valido o ritardo massimo superato. Crea una nuova programmazione per i soli mancanti.');
           if (demo) row.status = 'DA INVIARE'; else await update({ status: 'DA INVIARE', action: '' });
         }
         cache = null; return { ok: true };

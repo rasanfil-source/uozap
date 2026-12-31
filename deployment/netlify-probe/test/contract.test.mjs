@@ -36,8 +36,14 @@ test('timer, dispatch firmato, blocco e riarmo dal pannello con Fogli offline',a
   const api=(await import('../panel-functions/ritmo-api.mjs')).default;
   const routes={};
   for(const name of ['control','bootstrap','clock','dispatch-background','wake'])routes[name]=(await import('../engine-functions/'+name+'.mjs')).default;
+  const {queueInfo}=await import('../engine-functions/control.mjs');
+  assert.equal(queueInfo([['31/02/2026 10:00','a','text'],['01/01/2026 10:00','a','text']]).due,1);
   const site={url:process.env.RITMO_ENGINE_URL};
   t.mock.method(globalThis,'fetch',async(url,opts)=>{
+    if(url==='https://script.google.com/macros/s/test/exec'){
+      await new Promise(resolve=>setTimeout(resolve,3000));
+      return new Response('ok');
+    }
     const req=new Request(url,opts),name=new URL(url).pathname.split('/').pop();
     assert.equal(new URL(url).origin,site.url);
     if(name==='bootstrap')boot++;
@@ -72,7 +78,16 @@ test('timer, dispatch firmato, blocco e riarmo dal pannello con Fogli offline',a
   assert.equal((await call({action:'reset-auto'})).status,200);
   assert.equal((await call({action:'reset-auto'})).status,400);
   const draft={action:'add',requestId:'00000000-0000-4000-8000-000000000001',date:'27/12/2026 15:00',to:'demo',text:'demo'};
-  assert.equal((await call(draft)).status,200);
+  const oldUrl=process.env.RITMO_ALARM_URL;
+  process.env.RITMO_ALARM_URL='https://script.google.com/macros/s/test/exec';
+  try {
+    const saved=await call(draft);
+    assert.equal(saved.status,200);
+    assert.equal((await saved.json()).alarmOk,true);
+  } finally {
+    if(oldUrl===undefined)delete process.env.RITMO_ALARM_URL;
+    else process.env.RITMO_ALARM_URL=oldUrl;
+  }
   assert.equal((await call(draft)).status,409);
   assert.equal(appends,1);
   const mobile=(value,key='')=>api(new Request('https://test.invalid/',{
@@ -100,4 +115,54 @@ test('Fogli usa JWT con autorizzazione limitata e senza retry SDK',async t=>{
   assert.deepEqual(sheet.api.auth.options.scopes,['https://www.googleapis.com/auth/spreadsheets']);
   assert.equal(sheet.api.retry,false);
   assert.equal(sheet.api.auth,await sheet.authClient.getClient());
+});
+
+test('migrazione simulata conserva allegati, liste e richieste senza copiare la coda attiva',async t=>{
+  const stores=new Map();
+  function store({name,siteID}){
+    const key=siteID+'/'+name;
+    if(!stores.has(key))stores.set(key,new Map());
+    const values=stores.get(key);
+    return {
+      async get(k){return values.get(k)??null},
+      async set(k,v,options){
+        if(!options?.onlyIfNew || values.has(k))return {modified:false};
+        values.set(k,v);return {modified:true};
+      },
+      async setJSON(k,v){values.set(k,v)},
+      async *list(){yield {blobs:[...values.keys()].map(key=>({key}))}}
+    };
+  }
+  const old=process.env.RITMO_SESSION_STORE;
+  process.env.RITMO_SESSION_STORE='test-session';
+  globalThis.migrationStore=store;
+  const mocks={
+    './netlify-admin.mjs':"export const token='fake',panelId='source'",
+    './netlify-probe/node_modules/@netlify/blobs/dist/main.js':'export const getStore=globalThis.migrationStore',
+    'node:fs/promises':"export const readFile=async()=>JSON.stringify({id:'destination'})"
+  };
+  const hooks=registerHooks({resolve(s,c,next){
+    if(c.parentURL?.includes('/migrate-engine.mjs')){
+      if(!Object.hasOwn(mocks,s))throw Error('Import inatteso');
+      return {shortCircuit:true,url:'data:text/javascript,'+encodeURIComponent(mocks[s])};
+    }
+    return next(s,c);
+  }});
+  t.after(()=>{
+    hooks.deregister();delete globalThis.migrationStore;
+    if(old===undefined)delete process.env.RITMO_SESSION_STORE;else process.env.RITMO_SESSION_STORE=old;
+  });
+  const from=name=>store({siteID:'source',name});
+  const to=name=>store({siteID:'destination',name});
+  const entries=[['test-session','sessions/ritmo'],['ritmo-attachments','file-test'],
+    ['ritmo-control','lists'],['ritmo-control','drafts/test'],['ritmo-message-journal','entry']];
+  for(const [name,key] of entries)await from(name).set(key,'sample',{onlyIfNew:true});
+  await from('ritmo-control').setJSON('automatic-v1',{phase:'running'});
+  await import('../../migrate-engine.mjs?mock');
+  for(const [name,key] of entries)assert.equal(await to(name).get(key),'sample');
+  assert.equal(await to('ritmo-control').get('automatic-v1'),null);
+  assert.deepEqual(await to('ritmo-control').get('settings'),{paused:true,dryRun:true});
+  await from('ritmo-control').setJSON('lists','different');
+  await assert.rejects(import('../../migrate-engine.mjs?conflict'),/nessuna sovrascrittura/);
+  assert.equal(await to('ritmo-control').get('lists'),'sample');
 });
