@@ -37,6 +37,9 @@ function dateInfo(when){
   return {day:key===today?'Oggi':key===tomorrow?'Domani':new Intl.DateTimeFormat('it-IT',{timeZone:data.timezone,day:'numeric',month:'short'}).format(when),time:new Intl.DateTimeFormat('it-IT',{timeZone:data.timezone,hour:'2-digit',minute:'2-digit'}).format(when)};
 }
 function badge(row){
+  const pending=!row.status || row.status==='DA INVIARE';
+  if(pending && String(row.note||'').startsWith('⚠'))return el('span','status-badge error','Da controllare');
+  if(pending && row.simulation)return el('span','status-badge','Simulazione programmata');
   const s=row.status || 'DA INVIARE';
   const text={'DA INVIARE':'In programma','IN INVIO':'In invio','INVIATO':'Inviato','SIMULATO':'Simulato','DA VERIFICARE':'Da verificare','PARZIALE':'Parziale','ERRORE':'Errore','SCADUTO':'Scaduto','BLOCCATO':'Bloccato'}[s] || s;
   const cls=s==='DA VERIFICARE'?'uncertain':['INVIATO','SIMULATO'].includes(s)?'complete':['ERRORE','PARZIALE','SCADUTO','BLOCCATO'].includes(s)?'error':'';

@@ -2,19 +2,40 @@
 export function addKey(){
   return Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
 }
+// Keep a request key across an uncertain response and a manual retry in this tab.
+// No message contents, names or phone numbers are stored.
+const pendingKey='ritmo-app-pending';
+let pending;
+async function keyFor(payload){
+  const bytes=new TextEncoder().encode(JSON.stringify(payload));
+  const signature=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),
+    b=>b.toString(16).padStart(2,'0')).join('');
+  try { pending ??= JSON.parse(sessionStorage.getItem(pendingKey)); } catch {}
+  if(pending?.signature!==signature || !/^[a-f0-9]{32}$/.test(pending?.key)){
+    pending={signature,key:addKey()};
+    try { sessionStorage.setItem(pendingKey,JSON.stringify(pending)); } catch {}
+  }
+  return pending.key;
+}
+function forget(key){
+  if(!key || pending?.key!==key)return;
+  pending=undefined;
+  try { sessionStorage.removeItem(pendingKey); } catch {}
+}
 export const demo = false;
 export async function request(payload) {
+  const key=payload?.action==='add'?await keyFor(payload):null;
   const abort = new AbortController();
   const timeout = setTimeout(()=>abort.abort(),35000);
   try {
     const res = await fetch('/.netlify/functions/ritmo-api',{
       method: payload?'POST':'GET', credentials:'same-origin', mode:'same-origin',
       cache:'no-store', redirect:'error', signal:abort.signal,
-      headers:{'x-ritmo-view':'app',...(payload?.action==='add'?{'x-ritmo-add':addKey()}:{}),...(payload?{'content-type':'application/json'}:{})},
+      headers:{'x-ritmo-view':'app',...(key?{'x-ritmo-add':key}:{}),...(payload?{'content-type':'application/json'}:{})},
       ...(payload ? {body:JSON.stringify(payload)} : {})
     });
     if([401,403,404].includes(res.status)) throw new Error('login');
-    if(res.status===400 && payload?.action==='add') throw new Error('rejected');
+    if(res.status===400 && key){forget(key);throw new Error('rejected');}
     if(res.status===409){
       const conflict=await res.json().catch(()=>({}));
       if(conflict?.code==='LIST_CHANGED')throw new Error('revision');
@@ -32,6 +53,7 @@ export async function request(payload) {
     }
     if(payload) {
       if(data?.ok!==true) throw new Error('unknown');
+      forget(key);
       return {alarmOk:data.alarmOk!==false};
     }
     if(!Array.isArray(data?.rows) || !data.rows.every(Array.isArray) ||

@@ -1,3 +1,4 @@
+import { sendConfirmed } from './ack.js';
 import { webVersion } from './web-version.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -7,7 +8,7 @@ async function loadRuntime() {
   const [baileys, pino, qr] = await Promise.all([import('@whiskeysockets/baileys'), import('pino'), import('qrcode-terminal')]);
   return { ...baileys, makeWASocket: baileys.default, logger: pino.default({ level: 'warn' }), qrcode: qr.default };
 }
-const notSent = message => Object.assign(new Error(message), { definitelyNotSent: true });
+const notSent = message => Object.assign(new Error(message), { definitelyNotSent: true, retryConnection: true });
 
 const GROUPS_TTL_MS = 24 * 3600 * 1000; // l'elenco gruppi si rilegge al massimo una volta al giorno...
 const GROUPS_MIN_REFRESH_MS = 10 * 60 * 1000; // ...o se un nome non si trova, ma mai più di una volta ogni 10 minuti
@@ -285,18 +286,13 @@ export class WhatsApp {
     if (!this.ready || this.closed || sock !== this.sock) throw notSent('WhatsApp non collegato o sessione cambiata prima dell\'invio');
 
     // Da qui in poi ogni errore è INCERTO: la richiesta può essere arrivata a WhatsApp anche senza conferma.
-    let timer;
-    const timeout = new Promise((_, rej) => {
-      timer = this.setTimer(() => rej(new Error('nessuna conferma da WhatsApp entro 60 s')), this.dependencies.sendTimeoutMs || SEND_TIMEOUT_MS);
-    });
     try {
-      const send = Promise.resolve().then(() => sock.sendMessage(jid, payload));
-      const result = await Promise.race([send, timeout]);
-      if (!result?.key?.id) throw new Error('Conferma WhatsApp assente');
+      await sendConfirmed(sock, this.runtime.generateMessageIDV2(sock.user?.id), jid, payload, {
+        timeoutMs: this.dependencies.sendTimeoutMs || SEND_TIMEOUT_MS,
+        setTimer: this.setTimer, clearTimer: this.clearTimer
+      });
     } catch (e) {
-      throw new UncertainSendError(e.message);
-    } finally {
-      this.clearTimer(timer);
+      throw Object.assign(new UncertainSendError(e.message), {ackError:e.ackError});
     }
     try {
       Promise.resolve(sock.sendPresenceUpdate('paused', jid)).catch(() => {});

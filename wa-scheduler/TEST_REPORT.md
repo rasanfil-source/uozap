@@ -2,7 +2,31 @@
 
 ## Collaudo ripetibile senza pubblicare
 
-Linux, Node 22.24.0 e Chromium. Su questa revisione sono passati 122 test del worker e 109 test cloud, senza salti. La verifica Playwright è separata dai 231 test Node.
+Linux, Node 22.24.0 e Chromium. Su questa revisione sono passati 136 test del worker e 114 test cloud, senza salti. La verifica Playwright è separata dai 250 test Node.
+
+### Fase 14 · Accettazione WhatsApp
+
+Il test offline con Baileys 7.0.0-rc14 genera un messaggio diretto e uno di gruppo con ID concordato e stato locale PENDING. La funzione comune attende sia il ritorno dello stesso ID sia la risposta positiva del server. I test simulano conferme anticipate o tardive, ID diversi, rifiuti 463 e 479, errore notificato da Baileys, chiamata bloccata, disconnessione e timeout. I gestori temporanei vengono rimossi anche quando la promessa di invio non termina. Il registro conserva l’esito incerto al riavvio e blocca i destinatari successivi della riga.
+
+La conferma attesta l’accettazione dal server. Restano distinti la consegna, la lettura, le conferme manuali e lo storico precedente. I timeout restano 20 secondi nel cloud e 60 nel worker locale. Il comportamento reale dell’evento interno di Baileys richiede ancora un collaudo.
+
+### Fase 15 · Ripresa sicura
+
+- Lista di tre destinatari con caduta dopo il primo invio. Verificati sia il ripristino immediato sia la ripresa al giro successivo per i due mancanti.
+- Un caricamento interrotto può riprendere per la stessa richiesta nella fase upload. Se il file è già presente, il motore confronta nome, tipo e byte. Solo una scrittura condizionata alla versione della bozza autorizza il passaggio ad append. In caso di risposta incerta da Fogli si verifica la riga senza aggiungerla nuovamente. Le vecchie prenotazioni prive di fase restano protette.
+- Nella prova con due richieste concorrenti e risposta persa viene creata una sola riga. Anche dopo la rimozione simulata della riga il riuso della stessa richiesta non produce una nuova scrittura.
+
+### Fase 16 · Letture e interfacce
+
+La verifica ordinaria della prenotazione legge in una richiesta la colonna F e la sola riga A:H interessata. Se la riga è stata spostata si ripete la ricerca completa. Le prove controllano modifiche, annullamenti, duplicati e spostamenti. Nel lotto simulato di 20 messaggi le chiamate restano 122 letture e 80 scritture. Si riducono i dati trasferiti con fogli lunghi, senza attribuire risparmi di quota al cambiamento.
+
+La PWA conserva nella scheda una chiave e l’impronta dell’ultima bozza in attesa di conferma. Una ripetizione manuale identica riusa la chiave. Il controllo della coda resta attivo. Il pannello e la dashboard locale distinguono la simulazione programmata e le righe con avviso.
+
+### Verifiche ancora aperte prima dell’uso reale
+
+- [ ] Dopo il ripristino dei crediti e solo con autorizzazione, usare destinatari di prova controllati per messaggio diretto, gruppo, allegato e sondaggio. Verificare che ogni ID abbia una conferma positiva, una sola copia nella chat e un esito coerente nel registro e sul foglio.
+- [ ] Se manca una conferma attesa, fermare il collaudo e controllare la chat. Non autorizzare il reinvio sulla sola base del timeout. Verificare anche la ricezione dopo la chiusura del socket cloud.
+- [ ] Verificare in ambiente autorizzato la concorrenza degli allegati e le letture mirate di Fogli. Nessun servizio reale è stato usato per il collaudo delle fasi 14–16.
 
 ### Fase 11 · Ripresa e integrità degli invii
 
@@ -46,7 +70,7 @@ Verificati passaggio gennaio/febbraio e cambi d’ora di marzo e ottobre 2027. P
 
 ### Fase 10 · Candidata per il 24 gennaio 2027
 
-L’identificativo della candidata è lo SHA completo del commit di consolidamento delle fasi 11–13. Annotarlo insieme all’esito dei test. Non usare automaticamente un main successivo. In caso di differenze confrontare le revisioni e ripetere i test sul codice da pubblicare. Nessuna pubblicazione è automatica.
+L’identificativo della candidata è lo SHA completo del commit di consolidamento delle fasi 14–16. Annotarlo insieme all’esito dei test. Non usare automaticamente un main successivo. In caso di differenze confrontare le revisioni e ripetere i test sul codice da pubblicare. Nessuna pubblicazione è automatica.
 
 - [x] Worker, cloud, controllo sintattico, Chromium, configurazioni locali Engine e Panel, audit dipendenze e prova di sessione simulata.
 - [ ] Confrontare SHA, versioni attive e dati sui consumi della settimana di osservazione. Controllare crediti disponibili e quote effettive prima di intervenire.

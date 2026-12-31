@@ -1,3 +1,10 @@
+# 3.3.2 · candidata del 31 dicembre 2026
+
+- Worker e cloud attendono la conferma WhatsApp per lo stesso identificativo. Un rifiuto, una disconnessione o un timeout durante l’invio richiedono verifica manuale.
+- Ripresa della lista dopo una disconnessione prima della ricerca. Caricamento allegati ripetibile soltanto finché il registro prova che la scrittura su Fogli non è iniziata.
+- Chiave di richiesta PWA conservata per la ripetizione della stessa bozza incerta. Interfacce allineate sulle simulazioni e sugli avvisi.
+- Controlli mirati della riga e della colonna ID prima di inviare. Nessuna modifica alle dipendenze, a GAS o al timer di sicurezza.
+
 # 3.3.1 · candidata del 31 dicembre 2026
 
 - Ripresa dopo prenotazione fallita, note di consegna dopo annullamento, errori temporanei di ricerca e recupero file. Conservata la verifica manuale degli esiti incerti.

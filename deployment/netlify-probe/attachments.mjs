@@ -24,6 +24,15 @@ export function attachmentStore(blobs, key) {
       const encrypted = sessionEnvelope(key, id).seal(Buffer.from(JSON.stringify(validateAttachment(file))));
       if (!(await blobs.set(id, encrypted, { onlyIfNew: true })).modified) throw new Error('Allegato già presente');
     },
+    async ensure(id, file) {
+      // A conditional write may have succeeded even if its response was lost.
+      try { await this.save(id, file); }
+      catch (error) {
+        const saved = await this.load(id);
+        if (saved.name !== file.name || saved.type !== file.type ||
+            !saved.buffer.equals(Buffer.from(file.base64,'base64'))) throw error;
+      }
+    },
     async load(id) {
       const encrypted = await blobs.get(id);
       if (!encrypted) throw new Error('Allegato mancante');

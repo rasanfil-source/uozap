@@ -247,3 +247,58 @@ test('riga futura di prova riconoscibile anche in modalità reale',()=>{
   const id='00000000-0000-4000-8000-000000000001-sim';
   assert.equal(messages([[due,'1@g.us','prova','','',id]]).upcoming[0].status,'SIMULAZIONE PROGRAMMATA');
 });
+
+test('rifiuto 463 conservato dopo il riavvio senza proseguire la lista',async t=>{
+  t.mock.method(Date,'now',()=>instant);
+  const r={...row('id',due),to:'1@g.us;2@g.us'};
+  const {run,wa,journal}=engine([r]);
+  let sends=0;
+  wa.sendText=async()=>{sends++;throw Object.assign(Error('rejected'),{ackError:'463'})};
+  await run();await run();
+  assert.equal(sends,1);assert.equal(r.status,'DA VERIFICARE');assert.match(r.note,/463/);
+  const st=await journal().get(r.id);
+  assert.equal(st.inflight,'1@g.us');assert.deepEqual(st.sent,{});
+});
+
+test('riconnessione prima della ricerca a metà lista',async t=>{
+  t.mock.method(Date,'now',()=>instant);
+  const r={...row('id',due),to:'+393331234567;+393331234568;+393331234569'};
+  const {run,wa,calls}=engine([r]);
+  let ready=true,reconnects=0;
+  wa.isReady=()=>ready;
+  wa.waitReady=async()=>{if(!ready)reconnects++;return ready=true};
+  wa.lookupNumber=async d=>{assert.ok(ready);return d+'@s.whatsapp.net'};
+  const send=wa.sendText;
+  wa.sendText=async(...args)=>{await send(...args);if(calls.length===1)ready=false};
+  await run();await run();
+  assert.equal(reconnects,1);assert.equal(calls.length,3);assert.equal(r.status,'INVIATO');
+});
+
+test('PWA conserva la chiave dopo risposta persa, la rinnova dopo la conferma',async t=>{
+  const keys=[];
+  t.mock.method(globalThis,'fetch',async(_,options)=>{
+    keys.push(options.headers['x-ritmo-add']);
+    if(keys.length===1)throw Error('offline');
+    return Response.json({ok:true});
+  });
+  const draft={action:'add',date:due,text:'prova',to:'demo'};
+  await assert.rejects(request(draft),/offline/);
+  await request(draft);await request(draft);
+  assert.equal(keys[0],keys[1]);assert.notEqual(keys[1],keys[2]);
+});
+
+test('lista offline, una sola attesa e ripresa dei soli mancanti',async t=>{
+  t.mock.method(Date,'now',()=>instant);
+  const r={...row('id',due),to:'1@g.us;2@g.us;3@g.us'};
+  const {run,wa,calls}=engine([r]);
+  let ready=true,offlineWait=0;
+  wa.isReady=()=>ready;
+  wa.waitReady=async()=>{if(!ready)offlineWait++;return ready};
+  const send=wa.sendText;
+  wa.sendText=async(...args)=>{await send(...args);if(calls.length===1)ready=false};
+  await run();
+  assert.equal(offlineWait,1);assert.equal(r.status,'DA INVIARE');
+  ready=true;await run();await run();
+  assert.deepEqual(calls.map(x=>x.jid),['1@g.us','2@g.us','3@g.us']);
+  assert.equal(r.status,'INVIATO');
+});

@@ -250,7 +250,8 @@ export class Scheduler {
     if (!st.inflightJid) return `ESITO INCERTO per: ${st.inflight}. Il vecchio registro non contiene l'ID WhatsApp del destinatario. Verifica tutti i destinatari su WhatsApp e crea nuove righe soltanto per i mancanti. Questa riga resta bloccata: non si indovina l'identità dal contenuto attuale della rubrica.`;
     const recipients = splitRecipients(r.to);
     const remaining = recipients.filter(x => !Object.hasOwn(st.sent || {}, x) && x !== st.inflight);
-    return `ESITO INCERTO per: ${st.inflight}. Già inviato a: ${Object.keys(st.sent || {}).join('; ') || 'nessuno'}. ` +
+    const refusal = st.ackError ? 'Rifiuto WhatsApp (' + st.ackError + '). Nessun reinvio automatico. ' : '';
+    return refusal + `ESITO INCERTO per: ${st.inflight}. Già inviato a: ${Object.keys(st.sent || {}).join('; ') || 'nessuno'}. ` +
       `Non tentati/rimasti: ${remaining.join('; ') || 'nessuno'}. Controlla su WhatsApp. Nella colonna Azione scrivi ` +
       `RICEVUTO ${st.decisionCode} per confermare SOLO questo destinatario e proseguire con gli altri; ` +
       `NON RICEVUTO ${st.decisionCode} per ritentarlo e proseguire. Un tentativo senza conferma può ancora arrivare in ritardo: evita decisioni affrettate.`;
@@ -332,6 +333,10 @@ export class Scheduler {
       if (uncertain || this.stopping) { failed[rec] = 'non tentato'; continue; }
       let jid;
       try {
+        if (!this.wa.isReady() && !(await this.wa.waitReady(30_000))) {
+          retryLookup = true;
+          break; // Avoid waiting 30 seconds for every remaining recipient while offline.
+        }
         jid = await this.#resolve(rec);
         if (labels[rec] && labels[rec] !== jid) throw new Error('La rubrica punta a un destinatario diverso: usa una nuova riga.');
         labels[rec] = jid;
@@ -369,7 +374,7 @@ export class Scheduler {
         return;
       }
       const decisionCode = crypto.randomBytes(4).toString('hex');
-      await this.state.set(r.id, { reservation: null, inflight: rec, inflightJid: jid, decisionCode, labels });
+      await this.state.set(r.id, { reservation: null, inflight: rec, inflightJid: jid, decisionCode, labels, ackError: null });
       if (this.guard.canContinue) {
         let allowed = false;
         try {
@@ -396,11 +401,12 @@ export class Scheduler {
         this.sentInTick = true;
         if (e.definitelyNotSent === true) {
           retrySafe = true;
+          if (e.retryConnection === true) retryLookup = true;
           failed[rec] = e.message;
           await this.state.set(r.id, { reservation, inflight: null, inflightJid: null, decisionCode: null });
         } else {
           uncertain = true;
-          await this.state.set(r.id, { finalStatus: 'DA VERIFICARE' });
+          await this.state.set(r.id, { finalStatus: 'DA VERIFICARE', ackError: e.ackError || null });
           this.log.error(`Esito incerto per ${rec}: ${e.message}`);
         }
         continue;
@@ -428,7 +434,8 @@ export class Scheduler {
   }
 
   async #claimValid(r, token) {
-    const current = await this.sheet.get(r.id);
+    const current = this.sheet.readClaim ? await this.sheet.readClaim(r.id,r.row) : await this.sheet.get(r.id);
+    if (current) r.row = current.row ?? r.row;
     if (!current || wrongFile(current) || current.pollError || statusOf(current) !== 'IN INVIO' || current.note !== token) return false;
     return current.text === undefined || fingerprint(current, this.cfg.timezone) === fingerprint(r, this.cfg.timezone);
   }

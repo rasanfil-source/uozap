@@ -5,17 +5,22 @@ import {EventEmitter} from 'node:events';
 
 test('adattatore cloud con socket fittizio, isolamento gruppi e conferme di testo, file e sondaggi',async t=>{
   const calls=[];
-  let fetches=0,confirm=true,subject='Prova';
+  let fetches=0,confirm=true,refusal,subject='Prova';
   const fake=({auth})=>{
-    const ev=new EventEmitter();
+    const ev=new EventEmitter(),ws=new EventEmitter();
     queueMicrotask(()=>ev.emit('connection.update',{connection:'open'}));
-    return {ev,end(){},groupFetchAllParticipating:async()=>{
+    return {ev,ws,end(){},groupFetchAllParticipating:async()=>{
       fetches++;
       return [{id:auth.creds.me.id+'-group',subject}];
-    },async sendMessage(jid,body){calls.push([jid,body]);return confirm?{key:{id:'local'}}:undefined}};
+    },async sendMessage(jid,body,{messageId}){
+      calls.push([jid,body]);
+      if(!confirm)return;
+      queueMicrotask(()=>ws.emit('CB:ack,class:message',{attrs:{id:messageId,...(refusal?{error:refusal}:{})}}));
+      return {key:{id:messageId}};
+    }};
   };
   globalThis.testSocket=fake;
-  const mock='export const makeWASocket=globalThis.testSocket, jidNormalizedUser=id=>id;';
+  const mock='export const makeWASocket=globalThis.testSocket, jidNormalizedUser=id=>id,generateMessageIDV2=()=>crypto.randomUUID();';
   const hooks=registerHooks({resolve(s,c,next){
     return s==='@whiskeysockets/baileys'?{shortCircuit:true,url:'data:text/javascript,'+encodeURIComponent(mock)}:next(s,c)
   }});
@@ -46,6 +51,7 @@ test('adattatore cloud con socket fittizio, isolamento gruppi e conferme di test
   assert.equal(calls[1][1].image.toString(),'test');
   assert.equal(calls[2][1].fileName,'test.pdf');
   assert.equal(calls[3][1].poll.name,'Domanda');
+  for(refusal of ['463','479'])await assert.rejects(second.sendText('a','x'),{ackError:refusal});
   confirm=false;
   await assert.rejects(second.sendPoll('d',{}),/Conferma/);
   await assert.rejects(second.sendText('e','x'),/Conferma/);

@@ -54,12 +54,12 @@ export class GoogleSheet {
     this.id = cfg.sheetId;
     // Count actual calls, excluding throttle waits. Never log request data.
     for (const resource of [this.api.spreadsheets, this.api.spreadsheets?.values]) {
-      for (const method of ['get','batchGetByDataFilter','batchUpdate','batchUpdateByDataFilter','clear','update','append']) {
+      for (const method of ['get','batchGet','batchGetByDataFilter','batchUpdate','batchUpdateByDataFilter','clear','update','append']) {
         if (typeof resource?.[method] !== 'function') continue;
         const call = resource[method].bind(resource);
         resource[method] = async (...args) => {
           const start = Date.now();
-          this.metrics[method === 'get' || method === 'batchGetByDataFilter' ? 'reads' : 'writes']++;
+          this.metrics[method === 'get' || method === 'batchGet' || method === 'batchGetByDataFilter' ? 'reads' : 'writes']++;
           try { return await call(...args); }
           catch (error) { this.metrics.errors++; throw error; }
           finally { this.metrics.elapsedMs += Date.now() - start; }
@@ -146,22 +146,7 @@ export class GoogleSheet {
         }),
       'lettura messaggi',
     );
-    const rows = (res.data.values || []).map((v, i) => {
-      let poll = null, pollError = '';
-      try { poll = parsePollCell(v[7]); } catch (error) { pollError = error.message; }
-      return ({
-      row: i + 2,
-      date: v[0] ?? '',
-      to: String(v[1] ?? ''),
-      text: String(v[2] ?? ''),
-      status: String(v[3] ?? ''),
-      note: String(v[4] ?? ''),
-      id: String(v[5] ?? '').trim(),
-      action: String(v[6] ?? '').trim(),
-      poll,
-      pollError,
-    });
-    });
+    const rows = (res.data.values || []).map((v, i) => this.#message(v, i+2));
     return { rows };
   }
 
@@ -184,6 +169,36 @@ export class GoogleSheet {
   }
 
   /** Rilegge stato ed esito della riga con quell'ID (null se non esiste più). */
+  #message(v,row) {
+    let poll = null, pollError = '';
+    try { poll = parsePollCell(v[7]); } catch (error) { pollError = error.message; }
+    return {
+      row, date: v[0] ?? '', to: String(v[1] ?? ''), text: String(v[2] ?? ''),
+      status: String(v[3] ?? ''), note: String(v[4] ?? ''), id: String(v[5] ?? '').trim(),
+      action: String(v[6] ?? '').trim(), poll, pollError
+    };
+  }
+
+  // Read the full ID column and just the current message in one request.
+  // Never reuse a previous recipient's snapshot. A moved row requires a fresh lookup.
+  async readClaim(id, row) {
+    if (!Number.isSafeInteger(row) || row < 2) return this.get(id);
+    const tab = this.cfg.tabs.messages;
+    const {data} = await this.#retry(() => this.api.spreadsheets.values.batchGet({
+      spreadsheetId:this.id, ranges:[tab+'!F2:F', tab+'!A'+row+':H'+row],
+      valueRenderOption:'UNFORMATTED_VALUE', dateTimeRenderOption:'SERIAL_NUMBER'
+    }), 'controllo prenotazione');
+    if (data.valueRanges?.length !== 2) throw Error('Verifica prenotazione incompleta');
+    const [ids,target] = data.valueRanges;
+    const matches = (ids.values || []).flatMap((v,i)=>String(v[0] ?? '').trim()===id ? [i+2] : []);
+    if (matches.length > 1) throw Error('ID duplicato: invio sospeso');
+    if (!matches.length) return null;
+    if (matches[0] !== row) return this.get(id);
+    const cells = target.values?.[0];
+    if (!cells || String(cells[5] ?? '').trim() !== id) return null;
+    return this.#message(cells,row);
+  }
+
   async get(id) {
     const { rows } = await this.readMessages();
     const hits = rows.filter(r => r.id === id);

@@ -26,3 +26,17 @@ test('attachment-only rows become due and stored bytes are encrypted and bound t
   assert.throws(() => validateAttachment({ ...source, base64: source.base64 + '!' }));
   assert.ok(needsWork([['25/11/2026 08:00', 'Me stesso', '', '', '', 'file-test']], Date.parse('2026-11-25T07:00:00Z')));
 });
+
+test('un allegato esistente deve corrispondere in contenuto, tipo e nome',async()=>{
+  let sealed;
+  const files=attachmentStore({
+    async set(_,data){if(sealed)return {modified:false};sealed=data;return {modified:true}},
+    async get(){return sealed}
+  },randomBytes(32));
+  const source={name:'a.pdf',type:'application/pdf',base64:'YWJj'};
+  await files.ensure('a',source);
+  await files.ensure('a',source);
+  for(const delta of [{base64:'eHl6'},{type:'image/png'},{name:'b.pdf'}])
+    await assert.rejects(files.ensure('a',{...source,...delta}));
+  assert.equal((await files.load('a')).buffer.toString(),'abc');
+});

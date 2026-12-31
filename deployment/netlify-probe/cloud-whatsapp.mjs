@@ -1,3 +1,4 @@
+import { sendConfirmed } from '../../wa-scheduler/src/ack.js';
 import { webVersion } from '../../wa-scheduler/src/web-version.js';
 import pino from 'pino';
 import * as runtime from '@whiskeysockets/baileys';
@@ -40,14 +41,12 @@ export function cloudWhatsApp(store, publishGroups) {
   }
   async function send(jid, message) {
     if (!ready) throw Object.assign(new Error('WhatsApp scollegato'), { definitelyNotSent: true });
-    let timer;
     try {
-      const timeout = new Promise((_, reject) => {
-        timer = setTimeout(() => reject(new Error('Conferma WhatsApp scaduta')), 20000);
-      });
-      const result = await Promise.race([socket.sendMessage(jid, message), timeout]);
-      if (!result?.key?.id) throw new Error('Conferma WhatsApp assente');
-    } finally { clearTimeout(timer); }
+      await sendConfirmed(socket, runtime.generateMessageIDV2(socket.user?.id), jid, message, {timeoutMs:20000});
+    } catch (error) {
+      // Never propagate a transport error as a known pre-send failure.
+      throw Object.assign(Error(error.message), {ackError:error.ackError});
+    }
   }
   return {
     isReady: () => true,

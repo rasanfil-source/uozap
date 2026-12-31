@@ -101,7 +101,7 @@ Per systemd usa una sola coppia di servizi. Gli esempi in `wa-scheduler/` usano 
 1. Arresta la modalità prova. Nel foglio lascia in coda soltanto messaggi a **un tuo secondo numero** e a **un gruppo di prova**. Metti gli altri su `SOSPESO` o rimuovili dalla coda.
 2. Imposta `DRY_RUN=false` esattamente, poi `npm start`.
 3. Scansiona il QR con WhatsApp → Dispositivi collegati → Collega un dispositivo. In alternativa compila `WA_PAIRING_NUMBER` con il tuo numero internazionale in sole cifre e usa il codice di abbinamento mostrato.
-4. Verifica destinatario, testo, orario, ordine di 5–6 righe, pause e stato `INVIATO`. Quest'ultimo indica un invio registrato dal client, **non una ricevuta di lettura o una garanzia di consegna al dispositivo**.
+4. Verifica destinatario, testo, orario, ordine di 5–6 righe, pause e stato `INVIATO`. Dalla 3.3.2 il motore richiede una conferma positiva del server per lo stesso ID prima di registrare il successo automatico. La consegna sul dispositivo e la lettura restano da verificare separatamente. Le conferme manuali e lo storico precedente restano validi.
 5. Prova `Mario; +39…` con due alias del tuo secondo numero: deve arrivare una sola copia.
 6. Prova il riavvio normale: un invio già registrato non deve ripartire. Un arresto normale attende fino a 80 secondi il lavoro in corso; può correttamente lasciare `INVIATO`.
 7. Il test automatico `checkpoint dopo invio non salvabile` e quello con processo terminato improvvisamente verificano il recupero prudente senza inviare messaggi veri. Per un collaudo reale di crash usa solo il gruppo di prova e un'interruzione forzata mentre esiste un checkpoint in volo; se il processo era già oltre l'invio, `INVIATO` è corretto. Non usare gli altri destinatari per questa prova.

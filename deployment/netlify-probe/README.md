@@ -50,7 +50,7 @@ Una riga con ID di prova non viene inviata realmente. Una riga con ID reale gene
 
 1. Seleziona **Simulazione**, crea una sola riga futura di prova e riprendi. Verifica che il motore aggiorni la riga fino a `SIMULATO` senza traffico verso il destinatario.
 2. Metti in pausa, verifica il collegamento WhatsApp e ricontrolla la coda. Solo dopo l’autorizzazione all’invio reale seleziona **Invii reali**, crea una nuova riga futura per **Me stesso** e riprendi.
-3. Controlla `INVIATO` nel foglio e una sola copia nella chat personale. Lo stato attesta la conferma del client e non prova la consegna al dispositivo. In caso di dubbio interrompi la prova senza ripetere l’invio.
+3. Controlla `INVIATO` nel foglio e una sola copia nella chat personale. Dalla 3.3.2 il successo automatico richiede l’accettazione del server per lo stesso ID. La consegna al dispositivo rimane da verificare. In caso di dubbio interrompi la prova senza ripetere l’invio.
 4. Ripristina la modalità e la pausa iniziali. Conserva gli esiti di prova. Non riattivare vecchie righe senza verificarle.
 
 ## Configurazione e aggiornamenti

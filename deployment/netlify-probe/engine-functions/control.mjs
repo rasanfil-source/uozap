@@ -155,7 +155,20 @@ export default async function(request,context) {
       if(data.requestId){
         const key='drafts/'+requestId;
         const signature=createHash('sha256').update(JSON.stringify([id,data.date,to,data.text,poll,data.attachment])).digest('hex');
-        const claim=await controls().setJSON(key,{at:Date.now(),signature},{onlyIfNew:true});
+        const db=controls();
+        const draft={at:Date.now(),signature};
+        let claim=await db.setJSON(key,file?{...draft,phase:'upload'}:draft,{onlyIfNew:true});
+        if(file){
+          // Only new-format upload records prove that append has not begun.
+          // An old claim, a lost append response or a CAS conflict must never authorize a second append.
+          const record=await db.getWithMetadata(key,{type:'json',consistency:'strong'});
+          claim={modified:false};
+          if(record?.etag && record.data?.phase==='upload' && record.data.signature===signature){
+            const files=attachmentStore(store('ritmo-attachments'),await sessionKey());
+            await files.ensure(id,file);
+            claim=await db.setJSON(key,{...draft,phase:'append'},{onlyIfMatch:record.etag});
+          }
+        }
         if(!claim.modified){
           const prior=await controls().get(key,{type:'json',consistency:'strong'});
           if(prior?.signature===signature){
@@ -174,7 +187,7 @@ export default async function(request,context) {
         }
         if(!claim.modified && !reconciled)throw Object.assign(new ListError('Salvataggio già tentato. Controlla il foglio e verifica la presenza della riga prima di creare una nuova programmazione.'),{code:'DUPLICATE_REQUEST'});
       }
-      if (!reconciled && file) await attachmentStore(store('ritmo-attachments'), await sessionKey()).save(id, file);
+      if (!data.requestId && file) await attachmentStore(store('ritmo-attachments'), await sessionKey()).save(id, file);
       if (!reconciled) await sheet.appendMessage({date:data.date,to,text:poll?.name ?? data.text,id,poll});
       savedId=id;
     } else if(data.action==='pair'||data.action==='restore') {

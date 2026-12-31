@@ -38,6 +38,12 @@ function spreadsheet(t,rows,fail,writes){
     switch(route){
       case '/values/Messaggi!A:G:append':
         rows.push(body.values[0]);return reply({});
+      case '/values:batchGet':{
+        const [ids,target]=opts.params.ranges;
+        assert.equal(ids,'Messaggi!F2:F');
+        const index=Number(/^Messaggi!A(\d+):H\1$/.exec(target)[1])-2;
+        return reply({valueRanges:[{values:rows.map(r=>[r[5]])},{values:rows[index]?[rows[index]]:[]}]});
+      }
       case '/values/Messaggi!A2:H':return reply({values:rows});
       case '/values/Messaggi!F2:F':return reply({values:rows.map(r=>[r[5]])});
       case '/values/Rubrica!A2:B':return reply({});
@@ -413,6 +419,29 @@ test('PWA → pannello → sveglia GAS → coda → Fogli → WhatsApp simulato 
   assert.deepEqual(sent.slice(beforeFallback),[['self@test.invalid','sveglia lenta']]);
   assert.equal(rows.at(-1)[3],'INVIATO');
   assert.equal(jobs.length,0);
+
+  // Upload interruption before append, lost upload receipt and concurrent retries.
+  const files=store('ritmo-attachments'), write=files.set.bind(files);
+  const draft={action:'add',requestId:'00000000-0000-4000-8000-000000000008',
+    date:'2026-12-30 15:10',to:'Me stesso',text:'file',
+    attachment:{name:'example.pdf',type:'application/pdf',base64:'YWJj'}};
+  const upload=(value=draft)=>panel(new Request(origin,{method:'POST',headers:{origin},body:JSON.stringify(value)}));
+  const beforeUpload=rows.length;
+  files.set=async()=>{throw Error('offline')};
+  assert.equal((await upload()).status,503);
+  assert.equal(rows.length,beforeUpload);
+  assert.equal((await upload({...draft,text:'changed'})).status,409);
+  files.set=async(...args)=>{await write(...args);throw Error('lost receipt')};
+  const concurrent=await Promise.all([upload(),upload()]);
+  assert.ok(concurrent.some(r=>r.status===200));
+  assert.ok(concurrent.every(r=>[200,409].includes(r.status)));
+  assert.equal(rows.length,beforeUpload+1);
+  assert.equal(rows.at(-1)[6],'ALLEGATO:file-'+draft.requestId);
+  assert.equal((await (await upload()).json()).reconciled,true);
+  assert.equal(rows.length,beforeUpload+1);
+  rows.pop(); // disappearance after possible append is never permission to append again
+  assert.equal((await upload()).status,409);
+  assert.equal(rows.length,beforeUpload);
 });
 
 

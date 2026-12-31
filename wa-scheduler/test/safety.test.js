@@ -136,7 +136,7 @@ function adapter(options={}) {
   let time=1000, fail=false;
   const timers=new Map();let timerId=0;const sockets=[];
   const setTimer=(fn,ms)=>{const key=++timerId;timers.set(key,{fn,ms});return key;};
-  const runtime={jidNormalizedUser:id=>id,useMultiFileAuthState:async()=>{if(fail)throw new Error('apertura fallita');return {state:{creds:{registered:true}},saveCreds:async()=>{}};},fetchLatestBaileysVersion:async()=>({version:[1,2,3]}),Browsers:{ubuntu:()=>[]},DisconnectReason:{loggedOut:401,connectionReplaced:440,restartRequired:515},logger:{},qrcode:{generate(){}},makeWASocket:()=>{const socket={ev:new EventEmitter(),sendPresenceUpdate:async()=>{},sendMessage:options.sendMessage || (async()=>({})),end(){this.ev.emit('connection.update',{connection:'close'});},groupFetchAllParticipating:async()=>({g:{id:'g@g.us',subject:'Test',participants:[]}})};sockets.push(socket);return socket;}};
+  const runtime={generateMessageIDV2:()=>'esito',jidNormalizedUser:id=>id,useMultiFileAuthState:async()=>{if(fail)throw new Error('apertura fallita');return {state:{creds:{registered:true}},saveCreds:async()=>{}};},fetchLatestBaileysVersion:async()=>({version:[1,2,3]}),Browsers:{ubuntu:()=>[]},DisconnectReason:{loggedOut:401,connectionReplaced:440,restartRequired:515},logger:{},qrcode:{generate(){}},makeWASocket:()=>{const socket={ws:new EventEmitter(),ev:new EventEmitter(),sendPresenceUpdate:async()=>{},sendMessage:options.sendMessage || (async()=>({})),end(){this.ev.emit('connection.update',{connection:'close'});},groupFetchAllParticipating:async()=>({g:{id:'g@g.us',subject:'Test',participants:[]}})};sockets.push(socket);return socket;}};
   const wa=new WhatsApp({dataDir:temp()},quiet,{runtime,now:()=>time,setTimeout:setTimer,clearTimeout:id=>timers.delete(id),sleep:async()=>{}});
   return {wa,timers,sockets,setTime:t=>time=t,setFail:v=>fail=v,async update(update){sockets.at(-1).ev.emit('connection.update',update);await new Promise(resolve=>setImmediate(resolve));},async timer(ms){const hit=[...timers].findLast(([,v])=>v.ms===ms);assert.ok(hit,`timer ${ms} atteso`);timers.delete(hit[0]);await hit[1].fn();}};
 }
@@ -172,7 +172,10 @@ test('il worker locale richiede un ID messaggio come il motore cloud',async()=>{
     await f.update({connection:'open'});
     try {
       const delivery=f.wa.sendText('1@s.whatsapp.net','test');
-      if(result?.key?.id)await delivery;
+      if(result?.key?.id){
+        f.sockets[0].ws.emit('CB:ack,class:message',{attrs:{id:'esito'}});
+        await delivery;
+      }
       else await assert.rejects(delivery,UncertainSendError);
     } finally {await f.wa.close()}
   }

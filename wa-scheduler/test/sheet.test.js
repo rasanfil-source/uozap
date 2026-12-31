@@ -186,3 +186,25 @@ for(const n of [1,17,40])test('ID manuali con risultati invertiti, rilascio fall
   else await assert.rejects(s.setIds(items),/cambiata/);
   assert.equal(updated,n);
 });
+
+test('verifica mirata legge gli ID e una riga, rileva modifiche, spostamenti e duplicati',async()=>{
+  const sheet=fixture(), row=['data','dest','testo','IN INVIO','token','id'];
+  let rows=[row,['data','altro','testo','','','other']],reads=0,full=0;
+  sheet.api={spreadsheets:{values:{
+    async batchGet(opts){
+      reads++;assert.deepEqual(opts.ranges,['Messaggi!F2:F','Messaggi!A2:H2']);
+      return {data:{valueRanges:[{values:rows.map(r=>[r[5]])},{values:[rows[0]]}]}};
+    },
+    async get(){full++;return {data:{values:rows}}}
+  }}};
+  assert.equal((await sheet.readClaim('id',2)).note,'token');
+  row[3]='SOSPESO';
+  assert.equal((await sheet.readClaim('id',2)).status,'SOSPESO');
+  assert.equal(full,0);
+  rows.reverse();
+  assert.equal((await sheet.readClaim('id',2)).row,3);
+  assert.equal(full,1);
+  rows.push([...row]);
+  await assert.rejects(sheet.readClaim('id',2),/duplicato/);
+  assert.equal(reads,4);
+});
