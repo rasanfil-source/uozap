@@ -121,7 +121,7 @@ function parseSheetDate(value, timeZone) {
   }
 
   const s = String(value).trim();
-  let m = s.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})[\sT,]+(\d{1,2})[:.](\d{2})(?::(\d{2}))?$/);
+  let m = s.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2}|\d{4})[\sT,]+(\d{1,2})[:.](\d{2})(?::(\d{2}))?$/);
   if (m) {
     let y = +m[3];
     if (y < 100) y += 2000;

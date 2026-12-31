@@ -37,7 +37,11 @@ function spreadsheet(t,rows,fail,writes){
     const lookup=filter=>refs.get(filter.developerMetadataLookup.metadataId);
     switch(route){
       case '/values/Messaggi!A:G:append':
-        rows.push(body.values[0]);return reply({});
+        if(fail.refuse)throw Object.assign(Error('refused'),{response:{status:403}});
+        if(fail.unknown)throw Error('offline');
+        rows.push(body.values[0]);
+        if(fail.lost)throw Error('lost');
+        return reply({});
       case '/values:batchGet':{
         const [ids,target]=opts.params.ranges;
         assert.equal(ids,'Messaggi!F2:F');
@@ -214,7 +218,24 @@ test('PWA → pannello → sveglia GAS → coda → Fogli → WhatsApp simulato 
   rows.pop();
   await settings(false);
   await assert.rejects(request({action:'add',list:'rimossa',revision:'x'}),/revision/);
+  const view=await request();
+  assert.ok(view.settingsVersion);
+  await assert.rejects(request({action:'add',date:'2026-12-30 07:46',text:'vecchio',to:'Me stesso',settingsVersion:'old'}),/conflict/);
+  fail.unknown=true;
+  await assert.rejects(send('07:46','incerto'),/unavailable/);
+  fail.unknown=false;
+  await assert.rejects(send('07:46','incerto'),/duplicate/);
+  fail.refuse=true;
+  await assert.rejects(send('07:46','prova'),/notSaved/);
+  const retryKey=lastPost.headers.get('x-ritmo-add');
+  fail.refuse=false;
+  assert.equal(rows.length,0);
+  fail.lost=true;
+  await assert.rejects(send('07:46','prova'),/unavailable/);
+  fail.lost=false;
+  assert.equal(rows.length,1);
   assert.deepEqual(await send('07:46','prova'),{alarmOk:true});
+  assert.equal(lastPost.headers.get('x-ritmo-add'),retryKey);
   const confirmed=await panel(lastPost.clone());
   assert.equal(confirmed.status,200);
   assert.equal((await confirmed.json()).reconciled,true);

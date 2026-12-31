@@ -61,8 +61,8 @@ export function plan(rows,cfg,s,now=Date.now()){
     const row=i+2, id=String(v[5]??'').trim();
     const status=String(v[3]||'').trim().toUpperCase();
     if(!pending.has(v) && !['','DA INVIARE','IN INVIO','DA VERIFICARE'].includes(status))return;
-    const keyFor=mode=>digest([mode,v[0],v[1],v[2],id,v[6]||'',v[7]||'',
-      status==='DA INVIARE'?'':v[3]||'']);
+    const keyFor=mode=>digest([mode,v[0],v[1],v[2],id,String(v[6]??'').trim(),v[7]||'',
+      status==='DA INVIARE'?'':status]);
     const key=keyFor(cfg.dryRun), other=keyFor(!cfg.dryRun);
     function history(k){
       let retry=s.retries?.[k];

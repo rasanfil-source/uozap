@@ -1,3 +1,10 @@
+# 3.3.3 · candidata del 31 dicembre 2026
+
+- Fase 17. Le prenotazioni interrotte prima dell'invio restano riconoscibili. L'arresto locale attende il lavoro in corso e lascia riprendibili i destinatari mancanti. Una risposta WhatsApp incerta richiede sempre verifica.
+- Una scrittura rifiutata da Fogli consente di ripresentare la richiesta. Dopo una risposta persa, il motore controlla la riga già presente e la PWA conserva le chiavi delle richieste incerte nella scheda.
+- Fase 18. Controlli su modalità, decisioni, numeri, sondaggi, Rubrica e liste. Un errore di creazione del trigger GAS non impedisce il tentativo di avviso. Il controllo ordinario resta ogni 30 minuti.
+- Fase 19. ID manuali a blocchi, pulizia limitata dei riferimenti datati, letture del pannello in parallelo e preparazione della pubblicazione in una cartella temporanea. Usare Node 22.x dalla 22.16.
+
 # 3.3.2 · candidata del 31 dicembre 2026
 
 - Worker e cloud attendono la conferma WhatsApp per lo stesso identificativo. Un rifiuto, una disconnessione o un timeout durante l’invio richiedono verifica manuale.

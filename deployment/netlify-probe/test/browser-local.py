@@ -34,7 +34,7 @@ def mock(route):
                 if req.post_data_json['text']=='Risposta persa':
                     return route.fulfill(status=503,json={})
                 return route.fulfill(json={'ok':True,'alarmOk':True})
-        route.fulfill(json=dict(settings=dict(paused=True,dryRun=True),rows=queue,lists=['Demo'],economy={'stop':not posts,'reason':'WHATSAPP_SCOLLEGATO','failures':3} if not posts else {}))
+        route.fulfill(json=dict(settingsVersion='active',settings=dict(paused=True,dryRun=True),rows=queue,lists=['Demo'],economy={'stop':not posts,'reason':'WHATSAPP_SCOLLEGATO','failures':3} if not posts else {}))
     elif path.startswith('app/') and '..' not in path:
         route.fulfill(path=root/'public'/('app/index.html' if path=='app/' else path),headers=cfg['headers'][0]['values'])
     elif path in ('','ritmo.css','ritmo.js'):
@@ -99,7 +99,8 @@ with sync_playwright() as pw:
             p.set_input_files('input[type=file]',dict(name='demo.pdf',mimeType='application/pdf',buffer=b'%PDF-test'))
         p.click('#save')
         p.wait_for_selector('#composer',state='hidden')
-        assert posts[-1]['simulation'] and posts[-1]['list']=='Demo'
+        assert posts[-1]['settingsVersion']=='active'
+    assert posts[-1]['simulation'] and posts[-1]['list']=='Demo'
     assert posts[1]['poll']['values']==['Si','No'] and posts[2]['attachment']['name']=='demo.pdf'
     p.click('#compose')
     p.fill('#recipient','Demo')
@@ -147,6 +148,7 @@ with sync_playwright() as pw:
     p.click('#schedule')
     p.wait_for_selector('#history:visible')
     expect(p.locator('#toast')).to_contain_text('Sveglia non confermata')
+    assert posts[-1]['settingsVersion']=='active'
     assert posts[-1]['simulation'] and posts[-1]['list']=='Demo'
     assert posts[-1]['text']=='Prova locale'
     check_warning(p)

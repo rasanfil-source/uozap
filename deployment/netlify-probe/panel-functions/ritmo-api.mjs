@@ -7,11 +7,12 @@ const headers={'cache-control':'no-store','x-content-type-options':'nosniff'};
 export default async function(request,context) {
   if(!['GET','POST'].includes(request.method)||!authorize(request,context)) return new Response(null,{status:404,headers});
   try {
-    await bootstrapEngine();
+    const deadline=AbortSignal.timeout(30000);
+    await bootstrapEngine(deadline);
     const mobile=request.headers.get('x-ritmo-view')==='app';
     let data;
     if(request.method==='POST') {
-      const raw=await request.text(); if(raw.length>MAX_FORM_BYTES) return new Response(null,{status:413,headers});
+      const raw=await request.text(); if(Buffer.byteLength(raw)>MAX_FORM_BYTES) return new Response(null,{status:413,headers});
       data=JSON.parse(raw);
       if(mobile && !['directory','catalog','add'].includes(data.action))return new Response(null,{status:400,headers});
       if(mobile && data.action==='add'){
@@ -22,7 +23,7 @@ export default async function(request,context) {
       }
       if(!['directory','add','settings','pair','restore','pair-status','save-list','reset-auto','catalog','migrate-list'].includes(data.action)) return new Response(null,{status:400,headers});
     }
-    const response=await engineRequest(process.env.RITMO_ENGINE_URL,process.env.RITMO_MACHINE_KEY,'/.netlify/functions/control',data);
+    const response=await engineRequest(process.env.RITMO_ENGINE_URL,process.env.RITMO_MACHINE_KEY,'/.netlify/functions/control'+(mobile && !data?'?view=app':''),data,deadline);
     if(response.status===409){
       const {error,code}=await response.json();
       return Response.json({error,code},{status:409,headers});

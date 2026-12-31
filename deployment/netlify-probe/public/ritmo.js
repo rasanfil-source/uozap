@@ -8,11 +8,12 @@ function alertMessage(text){notice=text;displayAlerts();}
 async function api(data) {
   const r=await fetch('/.netlify/functions/ritmo-api',{
     method:data?'POST':'GET',headers:data?{'content-type':'application/json'}:{},
-    body:data?JSON.stringify(data):undefined,cache:'no-store'
+    body:data?JSON.stringify(data):undefined,cache:'no-store',signal:AbortSignal.timeout(35000)
   });
   if(r.status===409){
     const conflict=await r.json();
-    throw Object.assign(Error(conflict.error),{rejected:conflict.code!=='DUPLICATE_REQUEST'});
+    if(conflict.code==='NOT_APPENDED')throw Object.assign(Error('Riga non registrata. Puoi riprovare.'),{rejected:true});
+    throw Object.assign(Error(conflict.error),{duplicate:conflict.code==='DUPLICATE_REQUEST',rejected:conflict.code!=='DUPLICATE_REQUEST'});
   }
   if(r.status===400){
     const message=data?.action==='save-list'
@@ -68,6 +69,8 @@ $('restart-auto').onclick=()=>{if((state?.economy?.stop||state?.economy?.isolate
 const statusOf=v=>String(v[3]??'').trim().toUpperCase();
 function lateClock(data){
   const interval=data.alarm?.safetyMinutes || (data.alarm?.configured ? 30 : 1);
+  const gate=data.economy;
+  if(gate?.reason && !gate.phase && gate.next>Date.now() && gate.next-Date.now()<=1800000)return false;
   return !data.settings.paused && !data.economy?.stop &&
     (!data.clock?.at || Date.now()-data.clock.at>(2*interval+(interval===1?1:5))*60000);
 }
@@ -75,7 +78,14 @@ function render(data){state=data;$('compose').disabled=false;const cfg=data.sett
       const pending=!raw || raw==='DA INVIARE';
       const status=pending && String(v[4]||'').startsWith('⚠')?'DA CONTROLLARE':
         pending && /^(?:file-|poll-)?[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}-sim$/i.test(v[5])?'SIMULAZIONE PROGRAMMATA':
-        raw||'IN PROGRAMMA';badge.className='badge '+(status==='INVIATO'?'ok':/ERRORE|BLOCCATO|DA VERIFICARE|DA CONTROLLARE/.test(status)?'error':/SCADUTO|PARZIALE|SIMULATO/.test(status)?'warn':'');badge.textContent=status;badge.title=v[4]||'';td.append(badge);tr.append(td);$('rows').append(tr);} } renderConnection(data);
+        raw||'IN PROGRAMMA';badge.className='badge '+(status==='INVIATO'?'ok':/ERRORE|BLOCCATO|DA VERIFICARE|DA CONTROLLARE/.test(status)?'error':/SCADUTO|PARZIALE|SIMULATO/.test(status)?'warn':'');badge.textContent=status;badge.title=v[4]||'';td.append(badge);
+        if(v[4]){
+          const details=document.createElement('details'), summary=document.createElement('summary');
+          summary.textContent='Esito';
+          details.append(summary,document.createTextNode(String(v[4])));
+          td.append(details);
+        }
+        tr.append(td);$('rows').append(tr);} } renderConnection(data);
 }
 let qrTimer;
 function renderConnection(data){
@@ -111,13 +121,14 @@ function renderConnection(data){
     },Math.min(25000,p.expiresAt-Date.now()));
   }
 }
-async function refresh(){
+async function refresh(recentPairing){
   if(changing)return;
   const token=++generation;
   try{
     const data=await api();
     if(token!==generation)return;
     $('delivery').disabled=false;
+    if(recentPairing?.at>(data.pairing?.at??0))data.pairing=recentPairing;
     render(data);showEconomy(data);
     readError='';displayAlerts();
   }catch(e){
@@ -172,7 +183,7 @@ for(const name of ['pair','restore'])$(name).onclick=async()=>{
     const until=Date.now()+(name==='pair'?105000:40000);
     while(Date.now()<until){
       await new Promise(resolve=>setTimeout(resolve,3000));
-      if(document.hidden)continue;
+      if(document.hidden && Date.now()<until)continue;
       const result=await api({action:'pair-status'});
       if((state?.pairing?.at||0)>result.pairing?.at)continue;
       const fresh=result.pairing?.at>before;
@@ -186,7 +197,7 @@ for(const name of ['pair','restore'])$(name).onclick=async()=>{
       if(state)Object.assign(state,result);
       renderConnection({...state,...result});
       if(result.health?.message)$('health').textContent=result.health.message;
-      if(failed || ['connected','restored','failed','paired-reconnect-required'].includes(result.pairing?.status))return;
+      if(failed || ['connected','restored','failed','paired-reconnect-required'].includes(result.pairing?.status)){await refresh(result.pairing);return;}
     }
     $('pairing-status').textContent='Tempo scaduto. Verifica lo stato prima di riprovare.';
   }catch(e){$('pairing-status').textContent=e.message;}
@@ -240,6 +251,8 @@ importDialog.querySelector('form').onsubmit = async event => {
   submit.disabled = true;
   try {
     await api({action:'save-list', name:$('list-name').value, recipients:$('list-numbers').value});
+    importDialog.querySelector('form').reset();
+    status.textContent='';
     importDialog.close();
     await refresh();
     alertMessage('Lista salvata.');
@@ -336,7 +349,14 @@ $('message-form').onsubmit = async event => {
     if(draftId!==requestId || !$('composer').open)return;
     const [{duplicate,listDuplicate},latest]=await Promise.all([import('./app/model.js'),api()]);
     if(latest.sheetError || !Array.isArray(latest.rows))throw Error('Coda non disponibile. Nessuna nuova richiesta inviata.');
+    draft.attachment=attachment;
     const exists=draft.list ? await listDuplicate(latest.rows,draft) : duplicate(latest.rows,draft);
+    if(attachment && !exists){
+      const files=latest.rows.filter(row=>String(row[5]??'').startsWith('file-')).map(row=>[row[0],row[1],draft.text,row[3]]);
+      const plain={...draft,attachment:undefined};
+      if((draft.list?await listDuplicate(files,plain):duplicate(files,plain)) &&
+        !confirm('È già previsto un allegato per gli stessi destinatari e orario. Hai verificato che il file è diverso?'))return;
+    }
     if(exists)throw Error('Messaggio già presente per questo orario e questi destinatari. Controlla il foglio.');
     if(draftId!==requestId || !$('composer').open)return;
     if(uncertainDraft && uncertainDraft!==requestId){
@@ -347,9 +367,13 @@ $('message-form').onsubmit = async event => {
     rememberDraft(requestId);
     let saved;
     try {
-      saved=await api({...draft,attachment});
+      saved=await api(draft);
       if(saved?.ok!==true)throw Error('Salvataggio non confermato.');
     } catch (error) {
+      if(error.duplicate && draftId===requestId){
+        if(confirm('Verifica il foglio. La richiesta precedente potrebbe ancora comparire. Preparare una nuova richiesta con rischio di duplicazione?'))draftId=crypto.randomUUID();
+        throw error;
+      }
       if(error.rejected)rememberDraft(null);
       else throw Error('Salvataggio non confermato. Controlla il foglio prima di riprovare.');
       throw error;

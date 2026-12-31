@@ -34,8 +34,6 @@ svg:not(.flight,.icons){width:20px;height:20px;fill:none;stroke:currentColor;str
 .mode[data-state=error] i{background:#b33131;box-shadow:0 0 0 4px #fbe4e4}
 .mode[data-state=warn]{color:var(--gold)}
 .mode[data-state=warn] i{background:#c78628;box-shadow:0 0 0 4px #f7ebd8}
-.mode[data-state=demo] i{background:#5b7f9a;box-shadow:0 0 0 4px #e3ebf0}
-.mode[data-state=demo]{color:#46657b}
 .round,.plain{width:40px;height:40px;flex:none;border-radius:50%}
 .round{width:42px;height:42px;background:#fff;border:1px solid var(--line)}
 .plain{color:#536b60}

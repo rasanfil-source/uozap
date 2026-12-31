@@ -86,3 +86,11 @@ Gli strumenti amministrativi che importano `netlify-admin.mjs` richiedono `NETLI
 Configura manualmente sul pannello in produzione `RITMO_OWNER_EMAIL` e `RITMO_PANEL_ORIGIN` prima di usare `prepare-engine.mjs`. Lo script controlla la presenza delle variabili. Se le impostazioni cambiano mentre scrivi nel pannello, copia la bozza, aggiorna e riapri la composizione. La PWA accetta 1000 caratteri per i destinatari manuali, il motore 12000. Per liste di distribuzione il limite è 256 numeri. La domanda di un sondaggio richiede da 1 a 255 caratteri.
 
 In simulazione «Me stesso» usa una identità personale fittizia riservata anche in presenza di un omonimo in Rubrica. La prova non verifica il collegamento reale.
+
+## Salvataggi e dati manuali dalla 3.3.3
+
+Se Ritmo indica che il foglio ha rifiutato la riga puoi riprovare. Se il salvataggio è incerto, mantieni aperta la scheda, verifica il foglio e conserva gli stessi dati. Ritmo tenta di riconoscere la riga. Crea una nuova richiesta soltanto se hai escluso che la prima sia già stata registrata o sia ancora in corso. Per due allegati allo stesso orario e per gli stessi destinatari verifica personalmente che siano file diversi. La colonna G contiene un riferimento e non permette di confrontare i file.
+
+Usa il formato testo per i numeri e scrivi il prefisso internazionale con `+` oppure `00`. Un numero italiano che inizia con `390` senza segno viene rifiutato perché ambiguo. Per nomi brevi composti solo da cifre controlla prima la Rubrica. Una lista con voci non valide viene esclusa per intero dal catalogo fino alla correzione. Gli omonimi con recapiti diversi sono esclusi dai suggerimenti.
+
+La preparazione della pubblicazione richiede le dipendenze installate nelle due cartelle del progetto e spazio temporaneo per copiarle. Il comando di pubblicazione resta riservato al rilascio autorizzato.

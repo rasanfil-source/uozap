@@ -726,3 +726,57 @@ for (const mode of ['completo','parziale','simulato','modificato','incerto']) {
     assert.equal(wa.sent.length,1);
   });
 }
+
+test('pausa prima o dopo il checkpoint, poi annullamento senza invio',async()=>{
+  for(const stop of [1,2]){
+    const {sched,sheet,wa,state}=setup([{...manual,to:'1@g.us'}]);
+    let calls=0;
+    sched.guard.canContinue=async()=>++calls<stop;
+    await sched.tick();
+    const row=sheet.rows[0], stored=await state.get(row.id);
+    assert.equal(stored.reservation.token,row.note);
+    assert.equal(stored.inflight,null);
+    row.status='ANNULLATO';
+    sched.stopping=false;
+    await sched.tick();
+    assert.match(row.note,/interrotta/);
+    assert.equal(wa.sent.length,0);
+  }
+});
+test('arresto locale riprende i soli mancanti',async()=>{
+  const {sched,sheet,wa}=setup([{...manual,to:'1@g.us;2@g.us'}]);
+  const send=wa.sendText.bind(wa);
+  wa.sendText=async(...args)=>{await send(...args);sched.stopping=true};
+  await sched.tick();
+  sched.stopping=false;
+  wa.sendText=send;
+  await sched.tick();
+  assert.deepEqual(wa.sent.map(x=>x.jid),['1@g.us','2@g.us']);
+  assert.equal(sheet.rows[0].status,'INVIATO');
+});
+test('collaudo ritirato escluso anche in locale, date e numeri ambigui',async()=>{
+  const {sched,wa}=setup([{...manual,id:'ritmo-collaudo-reale-01',to:'1@g.us'}]);
+  await sched.tick();
+  assert.equal(wa.sent.length,0);
+  assert.equal(T('15/02/202 10:30'),null);
+  assert.equal(normalizePhone(39091123456),null);
+  assert.equal(normalizePhone('+39091123456'),'39091123456');
+});
+
+test('40 righe senza ID usano un lotto, con isolamento solo su modifica certa',async()=>{
+  for(const scenario of ['ok','changed','unknown']){
+    const {sched,sheet,wa}=setup(Array.from({length:40},(_,i)=>({...manual,id:'',date:'17/11/2027 10:00',text:String(i)})));
+    const sizes=[],set=sheet.setIds.bind(sheet);
+    sheet.setIds=async items=>{
+      sizes.push(items.length);
+      if(items.length>1 && scenario!=='ok')throw Object.assign(Error('batch'),{snapshotChanged:scenario==='changed'});
+      if(scenario==='changed' && items[0].row===2)return false;
+      return set(items);
+    };
+    if(scenario==='unknown')await assert.rejects(sched.tick(),/batch/);
+    else await sched.tick();
+    assert.deepEqual(sizes,scenario==='changed'?[40,...Array(40).fill(1)]:[40]);
+    assert.equal(sheet.rows.filter(r=>r.id).length,scenario==='unknown'?0:scenario==='ok'?40:39);
+    assert.equal(wa.sent.length,0);
+  }
+});

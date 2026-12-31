@@ -77,7 +77,7 @@ export function parseSheetDate(value, timeZone) {
   }
 
   const s = String(value).trim();
-  let m = s.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})[\sT,]+(\d{1,2})[:.](\d{2})(?::(\d{2}))?$/);
+  let m = s.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2}|\d{4})[\sT,]+(\d{1,2})[:.](\d{2})(?::(\d{2}))?$/);
   if (m) {
     let y = +m[3];
     if (y < 100) y += 2000;
@@ -125,6 +125,8 @@ export function normalizePhone(raw, defaultCountryCode = '39') {
   } else if (digits.startsWith('00')) {
     digits = digits.slice(2);
   } else {
+    // A bare 390… can be a national mobile or a fixed line stripped of '+'.
+    if (String(defaultCountryCode) === '39' && /^390/.test(digits)) return null;
     // Sheets can strip the leading +. Only infer 39 for a full Italian mobile number.
     // A ten-digit local number starting with 39 still needs its country code.
     if (!(String(defaultCountryCode) === '39' && /^393[0-9]{9}$/.test(digits))) {

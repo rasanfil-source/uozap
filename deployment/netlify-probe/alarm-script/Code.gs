@@ -29,6 +29,7 @@ function installaRitmo() {
   sincronizza_();
 }
 function modificaRitmo(e) {
+  if (!e) return;
   if (e.range && e.range.getSheet().getName()!=='Messaggi') return;
   if (e.changeType && !['INSERT_ROW','REMOVE_ROW','OTHER','REMOVE_GRID','INSERT_GRID'].includes(e.changeType)) return;
   console.info('Ritmo GAS: modifica del foglio');
@@ -104,7 +105,8 @@ function sincronizza_(fired) {
       }
     }
   } catch (error) {
-    imposta_(Date.now()+5*60000,true,fired);
+    try { imposta_(Date.now()+5*60000,true,fired); }
+    catch { console.warn('Ritmo: impossibile creare la sveglia di recupero'); }
     try { avvisa_({events:[{id:'offline',status:'MOTORE IRRAGGIUNGIBILE'}],complete:false}); }
     catch { console.warn('Ritmo: avviso di connessione da riprovare'); }
     throw error;

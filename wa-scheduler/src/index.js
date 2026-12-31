@@ -45,23 +45,24 @@ async function main() {
       updatedAt: Date.now(), lastCompleted, dryRun: cfg.dryRun, ready: wa.isReady(), stopping
     });
   }
-  async function shutdown(signal) {
+  async function shutdown(signal, code = 0) {
     if (stopping) return;
     stopping = true;
     clearInterval(heartbeat);
     scheduler.stopping = true;
+    try { report(); } catch { log.warn('Arresto non registrato.'); }
     log.info(`${signal}: mi fermo (finisco l'invio in corso)...`);
     const t0 = Date.now();
     while (scheduler.running && Date.now() - t0 < 80_000) await sleep(500);
     await wa.close();
-    process.exit(0);
+    process.exit(code);
   }
   process.on('SIGINT', () => shutdown('SIGINT'));
   process.on('SIGTERM', () => shutdown('SIGTERM'));
 
   wa.onFatal = (reason) => {
     log.error(reason);
-    process.exit(78); // 78 = non riavviare automaticamente (vedi il file .service)
+    void shutdown('WhatsApp', 78); // 78 = non riavviare automaticamente (vedi il file .service)
   };
   wa.onGroups = (groups) => {
     sheet.writeGroups(groups, formatLocal(Date.now(), cfg.timezone)).catch((e) => log.warn(`Scheda Gruppi non aggiornata: ${e.message}`));
@@ -88,7 +89,7 @@ async function main() {
     const down = wa.downForMs();
     if (down > cfg.maxDownMs) {
       log.error(`WhatsApp scollegato da ${Math.round(down / 60000)} minuti: esco per farmi riavviare.`);
-      process.exit(1);
+      void shutdown('Disconnessione', 1);
     }
   }, 30_000).unref();
 

@@ -1,6 +1,6 @@
 import { norm } from './scheduler-utils.js';
 import { serviceStatus, local, dayName, presets, recipients, validate, messages, duplicate, listDuplicate } from './model.js';
-import { request, demo } from './api.js';
+import { request, newAfterReview } from './api.js';
 
 const $ = id=>document.getElementById(id);
 function el(tag,cls='',value='') {
@@ -45,6 +45,7 @@ $('settings').addEventListener('click',ev=>{
   }
 });
 
+let duplicateClaim=false;
 let state, lists, saving=false, uncertain=false, available=false, reading;
 let tab='pending', limit=25, selected=[];
 const to=$('to'), message=$('message');
@@ -124,7 +125,7 @@ let directory, directoryLoad;
 const searchKey=s=>norm(s).normalize('NFD').replace(/\p{M}/gu,'');
 const originalHint=$('hint').textContent;
 function loadDirectory(){
-  if(demo || directory || directoryLoad || !available)return;
+  if(directory || directoryLoad || !available)return;
   const task=request({action:'directory'});
   directoryLoad=task;
   task.then(names=>{
@@ -427,7 +428,7 @@ async function render(data) {
   available=true;
   state=data;
   lists=messages(data.rows);
-  if(!demo && crypto.subtle){
+  if(crypto.subtle){
     await Promise.all(lists.history.filter(row=>row.issue).map(async row=>{
       try{
         const key=await alertKey(data.sheetId,row);
@@ -438,11 +439,10 @@ async function render(data) {
   }
   const last=data.clock?.at;
   const status=serviceStatus(data,lists.upcoming);
-  indicator(demo?'Demo · nessun invio':status.label,demo?'demo':status.kind,status.notice);
+  indicator(status.label,status.kind,status.notice);
   $('sheet').hidden=!data.sheetId;
   if(data.sheetId) $('sheet').href='https://docs.google.com/spreadsheets/d/'+encodeURIComponent(data.sheetId)+'/edit';
-  $('health').textContent=demo?'Anteprima con dati di esempio. Puoi provare la programmazione. I dati restano in memoria fino a quando chiudi o ricarichi la pagina.':
-    [status.label+'.',status.next,
+  $('health').textContent=[status.label+'.',status.next,
       last?'Ultimo controllo del timer · '+new Date(last).toLocaleString('it-IT',{timeZone:'Europe/Rome'})+'.':'',
       data.health?.at && Date.now()-data.health.at>=86400000?'Verifica WhatsApp da aggiornare.':data.health?.message].filter(Boolean).join(' ');
   showMessages();
@@ -484,8 +484,15 @@ async function refresh() {
 }
 $('reload').onclick=$('retry').onclick=()=>{ if(!saving) {directory=directoryLoad=catalog=undefined;$('hint').textContent=originalHint;closeRecents();refresh();} };
 $('options').onclick=$('mode').onclick=()=>$('settings').showModal();
+$('detail').addEventListener('click',event=>{
+  const box=event.currentTarget.getBoundingClientRect();
+  if(event.target===event.currentTarget && (event.clientX<box.left || event.clientX>box.right ||
+    event.clientY<box.top || event.clientY>box.bottom))event.currentTarget.close();
+});
 $('checked').onclick=async()=>{
   if(!await refresh()) return;
+  if(duplicateClaim)newAfterReview(state.rows);
+  duplicateClaim=false;
   uncertain=false;
   error();
   updateControls();
@@ -518,6 +525,7 @@ $('composer').onsubmit=async event=>{
     if(!await refresh()) return error('Nessuna richiesta di salvataggio inviata. Aggiorna i dati prima di riprovare.');
     if(state.economy?.stop || before.dryRun!==state.settings.dryRun || before.paused!==state.settings.paused)
       return error('La modalità di Ritmo è cambiata. Controllala prima di confermare di nuovo.');
+    data.settingsVersion=state.settingsVersion;
     if(data.list?await listDuplicate(state.rows,data):duplicate(state.rows,data)) return error('Questo messaggio è già registrato per lo stesso orario e gli stessi destinatari.');
     const invalid=validate(data);
     if(invalid) return error(invalid[1]);
@@ -531,6 +539,9 @@ $('composer').onsubmit=async event=>{
         clearList();selected=[];catalog=undefined;drawChips();
         return error('Lista modificata o non valida. Controllala e selezionala di nuovo.');
       }
+      if(e.message==='notSaved')return error('Il foglio non ha registrato il messaggio. Puoi riprovare.');
+      if(e.message==='conflict')return error('Impostazioni cambiate. Aggiorna i dati e controlla la modalità.');
+      duplicateClaim=e.message==='duplicate';
       uncertain=true;
       error(e.message==='duplicate'?'Salvataggio già tentato. Controlla il foglio prima di riprovare.':'Salvataggio non confermato. La riga potrebbe essere già presente. Controlla il foglio prima di riprovare.');
       await refresh();
@@ -544,7 +555,7 @@ $('composer').onsubmit=async event=>{
     changeTab('pending');
     showView('agenda');
     if(result?.alarmOk===false) toast('Messaggio salvato. Sveglia non confermata, controlla il pannello. Non reinserirlo.');
-    else toast((demo?'Aggiunto alla demo':state.settings.paused?'Registrato in pausa':state.settings.dryRun?'Simulazione programmata':'Messaggio programmato')+' · '+data.date.slice(-5));
+    else toast((state.settings.paused?'Registrato in pausa':state.settings.dryRun?'Simulazione programmata':'Messaggio programmato')+' · '+data.date.slice(-5));
     await refresh();
   } finally {
     saving=false;
@@ -556,7 +567,7 @@ function sync() {
   if(!document.hidden && !saving) { paintTime();refresh(); }
 }
 document.addEventListener('visibilitychange',sync);
-if(!demo) {
+{
   window.addEventListener('online',sync);
   window.addEventListener('offline',()=>unavailable(new Error('offline')));
   if('serviceWorker' in navigator) {
@@ -577,9 +588,6 @@ if(!demo) {
     }
     $('instructions').hidden=!$('instructions').hidden;
   };
-} else {
-  $('external').hidden=true;
-  $('footText').textContent='Dati di esempio. Nessun messaggio verrà inviato.';
 }
 refresh();
 let idleMinutes=0;

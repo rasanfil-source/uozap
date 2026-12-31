@@ -152,7 +152,9 @@ test('il timer normale è quello della politica cloud, il minuto richiede una sc
   const deploy=readFileSync(new URL('../../deploy-ritmo.ps1',import.meta.url),'utf8');
   assert.match(deploy,/if\(\$MinuteFallback\)\s*\{\s*\[System.IO.File\]::WriteAllText\(\$clockPath/);
   assert.match(deploy,/\$MinuteFallback -and \(\$AlarmReady/);
-  assert.match(deploy,/finally \{\s*if \(\$Target -eq 'Engine' -and \$MinuteFallback\)/);
+  assert.match(deploy,/finally \{\s*if \(\$entered\).*\s+if \(\$stage\).*Remove-Item -LiteralPath \$stage/);
+  assert.ok(deploy.indexOf('stage-release.mjs')<deploy.indexOf('WriteAllText'));
+  assert.ok(deploy.includes("$project=Join-Path $stage 'deployment/netlify-probe'"));
 });
 
 test('proprietà non scrivibile: evita accumuli e recupera al ripristino',()=>{
@@ -185,4 +187,12 @@ test('la pulizia riprova dopo un errore senza toccare i trigger del foglio',()=>
   assert.equal(r.triggers.size,2);
   r.set(0);r.edit();
   assert.deepEqual([...r.triggers],[onEdit]);
+});
+
+test('motore offline e quota trigger esaurita non sopprimono la notifica',()=>{
+  const r=rig();
+  r.offline(true);r.quota(true);
+  assert.throws(r.edit,/offline/);
+  assert.equal(r.messages[0].events[0].id,'offline');
+  assert.doesNotThrow(()=>r.script.modificaRitmo());
 });

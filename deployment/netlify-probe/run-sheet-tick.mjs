@@ -1,4 +1,3 @@
-import {retiredProbe} from '../../wa-scheduler/src/message-id.js';
 import { maxLateMs } from './timing.mjs';
 import { formatLocal } from '../../wa-scheduler/src/util.js';
 import { Scheduler } from '../../wa-scheduler/src/scheduler.js';
@@ -20,18 +19,11 @@ export async function runSheetTick({ eligible, env, blobs, journal, key, bufferJ
     tabs: { messages: 'Messaggi', contacts: 'Rubrica', groups: 'Gruppi' },
     timezone: 'Europe/Rome', defaultCountryCode: '39', maxLateMs,
     delayMinMs: 3000, delayMaxMs: 8000, dryRun: env.DRY_RUN !== 'false',
-    eligible, reportClaimFailures: true, continueAfterTimeBudget: Boolean(maxRunMs),
+    eligible, reportClaimFailures: true, 
   };
   const sheet = new GoogleSheet(cfg, privateLog, {
     credentialsJson: env.GOOGLE_SERVICE_ACCOUNT_JSON, sheetsOnly: true,
   });
-  const readMessages = sheet.readMessages.bind(sheet);
-  sheet.readMessages = async () => {
-    const result = await readMessages();
-    // Never let the retired pairing probe become a real scheduled message.
-    const rows = result.rows.filter(row => row.id !== retiredProbe);
-    return { ...result, rows };
-  };
   return withNetlifySession({ blobs, key, sessionId: 'ritmo', bufferJSON, leaseMs }, async store => {
     const state = createBlobJournal({ blobs: journal, key, dryRun: cfg.dryRun });
     const wa = cfg.dryRun ? new DryRunWhatsApp(cfg, privateLog) :

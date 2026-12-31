@@ -26,14 +26,22 @@ export function parseLists(values){
 }
 // Exclude every spelling of a conflicting name without changing stored data.
 export function availableLists(values) {
-  const names=new Map(), conflicts=new Set();
+  parseLists(values.slice(0,1)); // A damaged header affects the whole sheet.
+  const groups=new Map(), result=[];
   for(const row of values.slice(1)){
-    const name=String(row[0]??'').trim(),key=name.toLocaleLowerCase('it');
-    if(names.has(key) && names.get(key)!==name)conflicts.add(key);
-    names.set(key,name);
+    const key=String(row[0]??'').trim().toLocaleLowerCase('it');
+    if(!groups.has(key))groups.set(key,[values[0]]);
+    groups.get(key).push(row);
   }
-  if(conflicts.size)console.warn('Ritmo: liste ambigue escluse',conflicts.size);
-  return parseLists(values.filter((row,i)=>!i || !conflicts.has(String(row[0]??'').trim().toLocaleLowerCase('it'))));
+  for(const group of groups.values()){
+    try { result.push(...Object.entries(parseLists(group))); }
+    catch(error){
+      if(!(error instanceof ListError))throw error;
+      // Never send a subset of a damaged list.
+      console.warn('Ritmo: lista non valida esclusa integralmente');
+    }
+  }
+  return Object.fromEntries(result);
 }
 export function availableLegacy(source){
   return availableLists([columns,...Object.entries(source).flatMap(([k,arr])=>arr.map(n=>[k,n,'','SI']))]);

@@ -302,3 +302,29 @@ test('lista offline, una sola attesa e ripresa dei soli mancanti',async t=>{
   assert.deepEqual(calls.map(x=>x.jid),['1@g.us','2@g.us','3@g.us']);
   assert.equal(r.status,'INVIATO');
 });
+
+test('PWA conserva più chiavi incerte, cambia solo dopo verifica esplicita',async t=>{
+  const {request,newAfterReview}=await import('../public/app/api.js?review');
+  const keys=[];
+  t.mock.method(globalThis,'fetch',async(_,opt)=>{
+    keys.push(opt.headers['x-ritmo-add']);
+    return Response.json({code:'DUPLICATE_REQUEST'},{status:409});
+  });
+  const draft={action:'add',text:'prima',settingsVersion:'a'};
+  const attempt=data=>assert.rejects(request(data),/duplicate/);
+  await attempt(draft);
+  await attempt({...draft,text:'seconda'});
+  await attempt({...draft,settingsVersion:'b'});
+  assert.equal(keys[0],keys[2]);
+  assert.notEqual(keys[0],keys[1]);
+  const old=globalThis.confirm;
+  t.after(()=>{if(old===undefined)delete globalThis.confirm;else globalThis.confirm=old});
+  globalThis.confirm=()=>false;
+  assert.equal(newAfterReview([]),false);
+  globalThis.confirm=()=>true;
+  assert.equal(newAfterReview([['','','','','','file-'+keys[0]+'-sim']]),false);
+  assert.equal(newAfterReview([]),true);
+  assert.equal(keys.length,3);
+  await attempt(draft);
+  assert.notEqual(keys[3],keys[0]);
+});

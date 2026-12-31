@@ -54,7 +54,7 @@ export function validate(payload, now=Date.now()) {
   const names = recipients(payload.to);
   if(!names.length) return ['to','Aggiungi un destinatario.'];
   if(payload.to.length>1000) return ['to','Riduci il numero di destinatari. Il limite complessivo è di 1000 caratteri.'];
-  const bad = names.find(v=>looksLikePhone(v) && !normalizePhone(v));
+  const bad = names.find(v=>looksLikePhone(v) && !/^\d{1,5}$/.test(v) && !normalizePhone(v));
   if(bad) return ['to','Controlla il numero «'+bad+'» e il prefisso internazionale.'];
   if(!payload.text.trim()) return ['message','Scrivi il messaggio prima di programmarlo.'];
   if(payload.text.length>4000) return ['message','Il messaggio supera il limite di 4000 caratteri.'];
@@ -87,7 +87,7 @@ export function messages(rows) {
     const action=String(row[6]||'').trim();
     let inconsistent=/^ALLEGATO:/i.test(action) && (!file || action!=='ALLEGATO:'+row[5]);
     if(poll){
-      try{inconsistent=inconsistent || file || JSON.parse(row[7]).name.trim()!==String(text).trim();}
+      try{const spec=JSON.parse(row[7]);pollKey(spec);inconsistent=inconsistent || file || spec.name.trim()!==String(text).trim();}
       catch{inconsistent=true;}
     }
     const when = readTime(raw);
@@ -105,18 +105,37 @@ export function messages(rows) {
   return {upcoming,history,recent};
 }
 
+function pollKey(value) {
+  const name=typeof value?.name==='string'?value.name.trim():'';
+  const options=Array.isArray(value?.values)?value.values.map(v=>typeof v==='string'?v.trim():''):[];
+  if(!name || name.length>255 || options.length!==2 || options.some(v=>!v || v.length>100) ||
+     options[0].toLocaleLowerCase()===options[1].toLocaleLowerCase())throw Error('Sondaggio non valido');
+  return JSON.stringify([name,...options]);
+}
+function sameContent(row,data){
+  const id=String(row[5]??'').trim();
+  if(id.startsWith('file-') || data.attachment){
+    // Sheets contains a reference only. Distinct files can have identical captions.
+    return Boolean(data.attachment && data.requestId && (id==='file-'+data.requestId || id==='file-'+data.requestId+'-sim'));
+  }
+  if(data.poll || row[7] || id.startsWith('poll-')){
+    try{return !!data.poll && pollKey(JSON.parse(row[7]))===pollKey({...data.poll,name:data.text});}
+    catch{return false;}
+  }
+  return String(row[2]??'')===data.text;
+}
 const cancelled=row=>['ANNULLATO','CANCELLATO','ELIMINATO'].includes(String(row[3]??'').trim().toUpperCase());
 export function duplicate(rows, data) {
   const labels = to=>JSON.stringify(recipients(to).map(v=>looksLikePhone(v)?normalizePhone(v)||norm(v):norm(v)).sort());
   const to = labels(data.to);
   const when = parseSheetDate(data.date,zone);
-  return rows.some(r=>!cancelled(r) && r[2]===data.text && labels(r[1])===to && readTime(r[0])?.at===when);
+  return rows.some(r=>!cancelled(r) && sameContent(r,data) && labels(r[1])===to && readTime(r[0])?.at===when);
 }
 
 export async function listDuplicate(rows,data) {
   const when=parseSheetDate(data.date,zone);
   for(const row of rows){
-    if(cancelled(row) || row[2]!==data.text || readTime(row[0])?.at!==when)continue;
+    if(cancelled(row) || !sameContent(row,data) || readTime(row[0])?.at!==when)continue;
     const numbers=recipients(row[1]).sort();
     const bytes=new TextEncoder().encode(JSON.stringify(numbers));
     const hash=await crypto.subtle.digest('SHA-256',bytes);
@@ -136,7 +155,7 @@ export function serviceStatus(data, upcoming, now=Date.now()){
   const missingAlarm=data.alarm?.configured===false && interval>1;
   const staleAfter=(2*interval+(interval===1?1:5))*60000;
   const notices=[];
-  const stale=!paused && !gate.stop && (!last || now-last>staleAfter)
+  const stale=!(retry && gate.next-now<=30*minute) && !paused && !gate.stop && (!last || now-last>staleAfter)
     && !(gate.reason && gate.next && now>=gate.next && now-gate.next<90000);
   const deferred=!paused && !gate.stop && retry;
   const oldHealth=data.health?.at && now-data.health.at>=dayMs;

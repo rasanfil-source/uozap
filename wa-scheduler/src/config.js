@@ -45,6 +45,8 @@ export function loadConfig(env = process.env) {
   } catch {
     throw new Error(`TIMEZONE non valido: "${cfg.timezone}" (esempio: Europe/Rome)`);
   }
+  if (cfg.maxDownMs <= 0) throw new Error('MAX_DOWN_MINUTES deve essere maggiore di zero');
+  if (env.WA_PAIRING_NUMBER?.trim() && !cfg.pairingNumber) throw new Error('WA_PAIRING_NUMBER senza cifre');
   if (cfg.delayMaxMs < cfg.delayMinMs) throw new Error('DELAY_MAX_SECONDS deve essere >= DELAY_MIN_SECONDS');
   if (cfg.pollMs < 10_000) throw new Error('POLL_SECONDS minimo: 10');
   if (!Number.isInteger(cfg.uiPort) || cfg.uiPort < 1024 || cfg.uiPort > 65535) throw new Error('UI_PORT deve essere un intero tra 1024 e 65535');

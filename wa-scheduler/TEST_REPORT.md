@@ -2,7 +2,23 @@
 
 ## Collaudo ripetibile senza pubblicare
 
-Linux, Node 22.24.0 e Chromium. Su questa revisione sono passati 136 test del worker e 114 test cloud, senza salti. La verifica Playwright è separata dai 250 test Node.
+Linux, Node 22.24.0 e Chromium. Su questa revisione sono passati 142 test del worker e 118 test cloud, senza salti. La verifica Playwright è separata dai 260 test Node.
+
+### Fase 17 · Ripresa e salvataggi
+
+Con servizi simulati sono state verificate le pause prima e dopo il salvataggio del destinatario in volo, l'annullamento senza invio, l'arresto tra due destinatari e l'esclusione della vecchia riga di collaudo. Il registro conserva l'esito incerto. Con motore offline e quota trigger esaurita, GAS tenta comunque l'avviso. Un arresto forzato della piattaforma può interrompere lo script.
+
+Il test completo PWA, pannello e motore simula il rifiuto della scrittura, la risposta persa con riga presente e l'errore ambiguo senza riga visibile. Solo un rifiuto certo può riaprire la stessa richiesta tramite aggiornamento condizionale. La nuova richiesta dopo verifica è una scelta manuale che può produrre un doppione se la prima operazione si conclude in ritardo.
+
+### Fase 18 · Integrità
+
+Verificati il cambio di modalità, i numeri fissi senza segno internazionale, gli anni a tre cifre, i duplicati di tipo diverso, le opzioni dei sondaggi, le decisioni con spazi, gli omonimi e una lista con un contatto errato. Una modifica in H annulla la scrittura anche quando corregge un errore precedente. Chromium ha verificato il passaggio della versione delle impostazioni e il risultato dell'abbinamento simulato dopo il nuovo caricamento.
+
+### Fase 19 · Efficienza e preparazione
+
+40 righe manuali immutate usano un solo lotto. Con Fogli simulato il costo per gli ID scende da 120 scritture a 3, compreso il rilascio del riferimento. La prova separata su 20 messaggi con ID già presenti resta a 122 letture e 80 scritture. Sono conteggi delle prove locali, non misure dei crediti Netlify. I riferimenti di progetto con marcatura temporale più vecchi di 24 ore vengono rimossi in gruppi di massimo 50 alla prima associazione della scheda. I riferimenti senza data, i registri di consegna, le bozze e gli allegati restano conservati.
+
+Verificati sintassi Bash, ricostruzione dell'anteprima, preparazione temporanea Node e controlli locali delle due destinazioni. PowerShell, installazione sul server e servizi esterni restano da collaudare. Nessuna pubblicazione effettuata. Resta valida la checklist di rilascio seguente, inclusi i controlli reali sulle conferme WhatsApp.
 
 ### Fase 14 · Accettazione WhatsApp
 

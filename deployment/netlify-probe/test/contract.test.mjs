@@ -19,7 +19,7 @@ test('timer, dispatch firmato, blocco e riarmo dal pannello con Fogli offline',a
   globalThis.append=()=>{appends++};
   const mocks={'../../../wa-scheduler/src/sheet.js':'export class GoogleSheet{async appendMessage(){globalThis.append()}}','@netlify/blobs':'export const getStore=()=>globalThis.memory;export const listStores=async()=>({stores:globalThis.stores})','qrcode':'export default {}',
     'pino':'export default ()=>({})','@whiskeysockets/baileys':'export const BufferJSON={}',
-    '../lite-sheet.mjs':"export const sheetValues=async(env,range)=>range==='Rubrica!A2:A'?[['Alfa'],[' Alfa '],[],['Beta']]:globalThis.rows()",
+    '../lite-sheet.mjs':"export const sheetValues=async(env,range)=>range==='Rubrica!A2:B'?[['Alfa','1'],[' Alfa ','1'],[],['Beta','2'],['Dup','3'],['dup','4'],['Vuoto']]:globalThis.rows()",
     './lite-sheet.mjs':'export const sheetValues=async()=>globalThis.rows()',
     '../run-sheet-tick.mjs':'export const runSheetTick=()=>globalThis.work()'};
   const hooks=registerHooks({resolve(s,c,next){
@@ -37,6 +37,11 @@ test('timer, dispatch firmato, blocco e riarmo dal pannello con Fogli offline',a
   const routes={};
   for(const name of ['control','bootstrap','clock','dispatch-background','wake'])routes[name]=(await import('../engine-functions/'+name+'.mjs')).default;
   const {queueInfo}=await import('../engine-functions/control.mjs');
+  const decision=["2026-01-01 10:00","A","B","DA VERIFICARE","","file-x","ALLEGATO:file-x"];
+  assert.equal(queueInfo([decision]).count,0);
+  decision[6]=" RICEVUTO 1234abcd ";
+  assert.equal(queueInfo([decision]).count,1);
+  assert.ok((await import("../pending-work.mjs")).needsWork([decision]));
   assert.equal(queueInfo([['31/02/2026 10:00','a','text'],['01/01/2026 10:00','a','text']]).due,1);
   const site={url:process.env.RITMO_ENGINE_URL};
   t.mock.method(globalThis,'fetch',async(url,opts)=>{

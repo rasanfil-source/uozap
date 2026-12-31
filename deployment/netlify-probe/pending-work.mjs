@@ -18,6 +18,8 @@ export function pendingRows(values,now,dryRun) {
   });
 }
 
+export const hasDecision = value => /^(RICEVUTO|NON RICEVUTO) [a-f0-9]{8}$/.test(String(value??'').trim());
+
 export function needsWork(values,now=Date.now(),dryRun) {
   return values.some(v=> {
     const id=String(v[5]??'').trim();
@@ -29,7 +31,7 @@ export function needsWork(values,now=Date.now(),dryRun) {
       const mode = /^in corso · (live|prova) · /.exec(v[4])?.[1];
       if (mode && mode !== (dryRun ? 'prova' : 'live')) return false;
     }
-    if(status==='IN INVIO' || (status==='DA VERIFICARE' && /^(RICEVUTO|NON RICEVUTO) [a-f0-9]{8}$/.test(String(v[6]||'')))) return true;
+    if(status==='IN INVIO' || (status==='DA VERIFICARE' && hasDecision(v[6]))) return true;
     if(['ANNULLATO','SOSPESO','CANCELLATO','ELIMINATO'].includes(status))
       return !!id && String(v[4]||'').startsWith('in corso · '+(dryRun?'prova':'live')+' · ');
     if(status && status!=='DA INVIARE') return false;

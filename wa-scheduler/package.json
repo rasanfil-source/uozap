@@ -1,11 +1,11 @@
 {
   "name": "wa-scheduler",
-  "version": "3.3.2",
+  "version": "3.3.3",
   "description": "Invio programmato di messaggi WhatsApp da un foglio Google (uso personale)",
   "type": "module",
   "private": true,
   "engines": {
-    "node": ">=22.16.0"
+    "node": ">=22.16.0 <23"
   },
   "scripts": {
     "start": "node --env-file=.env src/index.js",

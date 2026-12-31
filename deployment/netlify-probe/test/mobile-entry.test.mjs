@@ -82,3 +82,17 @@ test('annullati riprogrammabili, esiti incerti e inviati ancora protetti',async(
     if(status==='SOSPESO')assert.equal(messages(rows).history[0].issue,false);
   }
 });
+
+test('duplicati distinti per tipo, testo numerico e opzioni normalizzate',()=>{
+  const data={date:'2027-01-03 12:00',text:'12345',to:'Mario'};
+  const row=[data.date,data.to,12345];
+  assert.ok(duplicate([row],data));
+  const file=[data.date,data.to,'','','','file-abc'];
+  assert.equal(duplicate([file],{...data,text:'',attachment:{},requestId:'xyz'}),false);
+  assert.ok(duplicate([file],{...data,text:'',attachment:{},requestId:'abc'}));
+  const poll=[data.date,data.to,'Test','','','poll-a','',JSON.stringify({name:'Test',values:['A','B']})];
+  assert.ok(duplicate([poll],{...data,text:' Test ',poll:{values:['A',' B']}}));
+  assert.equal(duplicate([poll],{...data,text:'Test',poll:{values:['C','D']}}),false);
+  poll[7]=JSON.stringify({name:'Test',values:['a','A']});
+  assert.equal(messages([poll]).upcoming[0].issue,true);
+});

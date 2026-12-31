@@ -47,3 +47,9 @@ test('interruzione dopo creazione, ripartenza idempotente',async()=>{
  await assert.rejects(migrate(f.db,f.api,'demo'));assert.equal(f.current(),f.orig);
  f.db.setJSON=save;await migrate(f.db,f.api,'demo');assert.equal(f.created(),1)
 });
+
+test('un contatto errato esclude tutta e solo la sua lista',async()=>{
+ const {availableLists}=await import('../sheet-lists.mjs');
+ assert.deepEqual(availableLists([head,['A',numbers[0],'','SI'],['A','?','','SI'],['B',numbers[1],'','SI']]),{B:[numbers[1]]});
+ assert.throws(()=>availableLists([['?']]));
+});

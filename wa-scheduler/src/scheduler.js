@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { normalizePoll } from './poll.js';
-import { isLiveId, isSimulationId, messageId } from './message-id.js';
+import { retiredProbe, isLiveId, isSimulationId, messageId } from './message-id.js';
 import { formatLocal, looksLikePhone, normalizePhone, norm, parseSheetDate, randBetween, sleep as realSleep, splitRecipients } from './util.js';
 
 const halted = r => ['ANNULLATO', 'CANCELLATO', 'ELIMINATO', 'SOSPESO'].includes(statusOf(r));
@@ -8,7 +8,8 @@ const transientLookup = e => ['ETIMEDOUT','ECONNRESET','EAI_AGAIN','ENETUNREACH'
   || e.name === 'TimeoutError' || [408,428,429,500,502,503,504].includes(e.output?.statusCode ?? e.response?.status ?? e.status ?? e.code)
   || ['ETIMEDOUT','ECONNRESET','EAI_AGAIN','ENETUNREACH'].includes(e.cause?.code)
   || /\b(?:timed? out|timeout)\b/i.test(e.message);
-const directRecipient = label => looksLikePhone(label) || /@(g\.us|s\.whatsapp\.net|lid)$/.test(label);
+const numericName = label => /^\d{1,5}$/.test(label);
+const directRecipient = label => (looksLikePhone(label) && !numericName(label)) || /@(g\.us|s\.whatsapp\.net|lid)$/.test(label);
 const PENDING = new Set(['', 'DA INVIARE']);
 const statusOf = r => String(r.status ?? '').trim().toUpperCase();
 const wrongFile = r => /^ALLEGATO:/i.test(r.action || '') &&
@@ -59,15 +60,27 @@ export class Scheduler {
     const { rows } = await this.sheet.readMessages();
     const counts = new Map();
     for (const r of rows) if (r.id) counts.set(r.id, (counts.get(r.id) || 0) + 1);
-    const selected = rows.filter(r => (!this.cfg.eligible || this.cfg.eligible(r)) &&
+    const selected = rows.filter(r => r.id !== retiredProbe && (!this.cfg.eligible || this.cfg.eligible(r)) &&
       !(this.cfg.dryRun && isLiveId(r.id)));
     const fresh = selected.filter(r => !blank(r) && !r.id && PENDING.has(statusOf(r)));
     for (const r of fresh) {
       r.batchRow = r.row; // The cloud batch selected this row before it had an ID.
       r.id = messageId(crypto.randomUUID(), { simulation: this.cfg.dryRun });
     }
-    for (const row of fresh) {
-      if (await this.#rowWrite(() => this.sheet.setIds([row])) === false) row.id = '';
+    for (let start=0; start<fresh.length; start+=100) {
+      const group=fresh.slice(start,start+100);
+      if (group.length>1) {
+        try {
+          if (await this.sheet.setIds(group) !== false) continue;
+        } catch (error) {
+          // A changed snapshot is detected before dispatch. Never replay a
+          // batch whose write outcome may be unknown.
+          if (!error.snapshotChanged) throw error;
+        }
+      }
+      for (const row of group) {
+        if (await this.#rowWrite(() => this.sheet.setIds([row])) === false) row.id = '';
+      }
     }
 
     const usable = [];
@@ -129,7 +142,7 @@ export class Scheduler {
       }
       due.push({ ...r, when, recipients: splitRecipients(r.to) });
     }
-    if (!due.length || !this.wa.isReady()) return;
+    if (!due.length || this.stopping || !this.wa.isReady()) return;
     // Cloud sockets reconnect on demand. A failure here leaves all pending rows
     // untouched so the next scheduled invocation can retry safely.
     await this.wa.prepare?.();
@@ -160,11 +173,15 @@ export class Scheduler {
   async #recordHalt(row) {
     const st = await this.state.get(row.id);
     if (!st || st.fingerprint !== fingerprint(row, this.cfg.timezone)) return false;
+    if (st.reservation && st.reservation.token !== row.note) return false;
     const delivered = Object.keys(st.sent || {});
     const parts = [];
     if (delivered.length) parts.push((this.cfg.dryRun ? 'Simulato per: ' : 'Già inviato a: ') + delivered.join('; ') + '.');
     if (st.inflight || st.finalStatus === 'DA VERIFICARE') parts.push(this.#uncertainNote(row, st));
-    if (!parts.length && st.reservation?.token === row.note)
+    const legacyPause = st.version === 3 && st.resumePending && !st.reservation && !st.finalStatus &&
+      !st.inflight && !st.inflightJid && !st.decisionCode &&
+      new RegExp('^in corso · ' + (this.cfg.dryRun ? 'prova' : 'live') + ' · [^ ]+ · [0-9]+$').test(row.note);
+    if (!parts.length && (st.reservation?.token === row.note || legacyPause))
       parts.push('Prenotazione interrotta prima dell’invio.');
     if (!parts.length) return false;
     return this.#rowWrite(() => this.sheet.update(row.id, {note: parts.join(' ')}, row));
@@ -236,8 +253,9 @@ export class Scheduler {
       r.status = st.finalStatus; return;
     }
     if (st?.version === 3 && !st.inflight) {
-      await this.#finish(r, Object.keys(st.sent || {}).length ? 'PARZIALE' : 'ERRORE', 'Interrotto prima del prossimo invio. Nessun destinatario in volo. Per riprovare metti DA INVIARE.');
-      r.status = 'ERRORE'; return;
+      const status = Object.keys(st.sent || {}).length ? 'PARZIALE' : 'ERRORE';
+      await this.#finish(r, status, 'Interrotto prima del prossimo invio. Nessun destinatario in volo. Per riprovare metti DA INVIARE.');
+      r.status = status; return;
     }
     const note = 'Registro del vecchio invio assente o incompleto. Controlla TUTTI i destinatari su WhatsApp e crea nuove righe soltanto per quelli mancanti. Non cancellare il vecchio registro.';
     await this.state.set(r.id, { finalStatus: 'DA VERIFICARE', finalNote: note });
@@ -325,7 +343,7 @@ export class Scheduler {
     let uncertain = false;
     for (const rec of r.recipients) {
       if (sent[rec]) continue;
-      if (this.stopping && this.cfg.continueAfterTimeBudget && !uncertain) {
+      if (this.stopping && !uncertain) {
         this.cfg.eligible?.defer?.(r);
         await this.state.set(r.id, { resumePending: true });
         return;
@@ -350,13 +368,9 @@ export class Scheduler {
       }
       if (this.sentInTick) await this.sleep(this.rand(this.cfg.delayMinMs, this.cfg.delayMaxMs));
       if (this.stopping) {
-        if (this.cfg.continueAfterTimeBudget) {
-          this.cfg.eligible?.defer?.(r);
-          await this.state.set(r.id, { resumePending: true });
-          return;
-        }
-        failed[rec] = 'programma in arresto';
-        continue;
+        this.cfg.eligible?.defer?.(r);
+        await this.state.set(r.id, { resumePending: true });
+        return;
       }
       await this.guard.assert();
       if (!(await this.#claimValid(r, token))) {
@@ -368,37 +382,38 @@ export class Scheduler {
         }
         await this.#finish(r, 'BLOCCATO', 'Riga modificata o prenotazione cambiata durante l\'invio. Verifica lo storico prima di riprendere.'); return;
       }
-      if (this.stopping && this.cfg.continueAfterTimeBudget) {
+      // Keep the reservation until the last durable checkpoint. Recheck the
+      // gate after persistence too: a pause can race the journal write.
+      const pause = async () => {
+        this.stopping = true;
         this.cfg.eligible?.defer?.(r);
-        await this.state.set(r.id, { resumePending: true });
-        return;
-      }
+        await this.state.set(r.id, { reservation, inflight:null, inflightJid:null,
+          decisionCode:null, resumePending:true });
+      };
+      const expired = () => this.now() - dueSince > this.cfg.maxLateMs;
+      const expire = () => this.#finish(r, 'SCADUTO', 'Limite di ritardo superato. Già inviato a: ' + (Object.keys(sent).join('; ') || 'nessuno') + '. Verifica i mancanti prima di riprogrammare.');
+      if (this.stopping) return pause();
+      const ready = !this.guard.canContinue || await this.guard.canContinue();
+      if (!ready || this.stopping) return pause();
+      if (expired()) return expire();
       const decisionCode = crypto.randomBytes(4).toString('hex');
       await this.state.set(r.id, { reservation: null, inflight: rec, inflightJid: jid, decisionCode, labels, ackError: null });
-      if (this.guard.canContinue) {
-        let allowed = false;
-        try {
-          allowed = await this.guard.canContinue();
-        } finally {
-          if (!allowed) {
-            this.stopping = true;
-            this.cfg.eligible?.defer?.(r);
-            await this.state.set(r.id, { inflight:null, inflightJid:null, decisionCode:null,
-              resumePending:true });
-          }
-        }
-        if (!allowed) return;
+      let allowed = false;
+      try {
+        allowed = !this.guard.canContinue || await this.guard.canContinue();
+      } finally {
+        if (!allowed || this.stopping) await pause();
       }
-      if (this.now() - dueSince > this.cfg.maxLateMs) {
-        await this.state.set(r.id, { reservation, inflight: null, inflightJid: null, decisionCode: null });
-        await this.#finish(r, 'SCADUTO', 'Limite di ritardo superato. Già inviato a: ' + (Object.keys(sent).join('; ') || 'nessuno') + '. Verifica i mancanti prima di riprogrammare.');
-        return;
+      if (!allowed || this.stopping) return;
+      if (expired()) {
+        await this.state.set(r.id, { reservation, inflight:null, inflightJid:null, decisionCode:null });
+        return expire();
       }
       try {
         if (r.poll) await this.wa.sendPoll(jid, r.poll);
         else await this.wa.sendText(jid, r.text, attachment);
       } catch (e) {
-        this.sentInTick = true;
+        if (e.definitelyNotSent !== true) this.sentInTick = true;
         if (e.definitelyNotSent === true) {
           retrySafe = true;
           if (e.retryConnection === true) retryLookup = true;
@@ -422,7 +437,7 @@ export class Scheduler {
     if (retryLookup || (retrySafe && this.cfg.eligible)) {
       // Only a confirmed non-delivery can enter the automatic retry queue.
       // Keep the journal of delivered recipients and the original deadline.
-      await this.#finish(r, 'DA INVIARE', 'Invio non riuscito · verifica i tentativi nel pannello Ritmo');
+      await this.#finish(r, 'DA INVIARE', this.cfg.eligible ? 'Invio non riuscito · verifica i tentativi nel pannello Ritmo' : 'Invio non avviato per i mancanti. Nuova verifica al prossimo ciclo.');
       return;
     }
     const missing = r.recipients.filter(x => !sent[x]);
@@ -460,9 +475,9 @@ export class Scheduler {
     if (!direct && this.rubrica.get(norm(label)) === null) throw new Error('Nome ambiguo in Rubrica. Distingui le voci prima di riprovare.');
     const value = direct ? label : this.rubrica.get(norm(label)) ?? label;
     if (/@(g\.us|s\.whatsapp\.net|lid)$/.test(value)) return value;
-    if (looksLikePhone(value)) {
+    if (looksLikePhone(value) && !(numericName(label) && value === label && !this.rubrica.has(norm(label)))) {
       const digits = normalizePhone(value, this.cfg.defaultCountryCode);
-      if (!digits) throw new Error(`numero ${value} non valido`);
+      if (!digits) throw new Error(`numero ${value} non valido o ambiguo, usa + o 00 e il prefisso internazionale`);
       const jid = await this.wa.lookupNumber(digits);
       if (!jid) throw new Error(`il numero ${digits} non risulta su WhatsApp`);
       return jid;

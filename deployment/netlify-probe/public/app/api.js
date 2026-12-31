@@ -5,24 +5,45 @@ export function addKey(){
 // Keep a request key across an uncertain response and a manual retry in this tab.
 // No message contents, names or phone numbers are stored.
 const pendingKey='ritmo-app-pending';
+const claims=new Map();
 let pending;
-async function keyFor(payload){
+try {
+  const saved=JSON.parse(sessionStorage.getItem(pendingKey));
+  for(const entry of Array.isArray(saved)?saved:[saved]){
+    if(/^[a-f0-9]{64}$/.test(entry?.signature) && /^[a-f0-9]{32}$/.test(entry?.key))
+      claims.set(entry.signature,entry);
+  }
+} catch {}
+function persist(){
+  try {
+    if(claims.size)sessionStorage.setItem(pendingKey,JSON.stringify([...claims.values()]));
+    else sessionStorage.removeItem(pendingKey);
+  } catch {}
+}
+async function keyFor({settingsVersion, ...payload}){
   const bytes=new TextEncoder().encode(JSON.stringify(payload));
   const signature=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),
     b=>b.toString(16).padStart(2,'0')).join('');
-  try { pending ??= JSON.parse(sessionStorage.getItem(pendingKey)); } catch {}
-  if(pending?.signature!==signature || !/^[a-f0-9]{32}$/.test(pending?.key)){
-    pending={signature,key:addKey()};
-    try { sessionStorage.setItem(pendingKey,JSON.stringify(pending)); } catch {}
-  }
+  pending=claims.get(signature)??{signature,key:addKey()};
+  claims.set(signature,pending);
+  persist();
   return pending.key;
 }
 function forget(key){
-  if(!key || pending?.key!==key)return;
-  pending=undefined;
-  try { sessionStorage.removeItem(pendingKey); } catch {}
+  if(!key)return;
+  for(const [signature,entry] of claims)if(entry.key===key)claims.delete(signature);
+  if(pending?.key===key)pending=undefined;
+  persist();
 }
-export const demo = false;
+// Only a deliberate, distinct submission can supersede an ambiguous append.
+export function newAfterReview(rows){
+  if(!pending)return false;
+  const found=rows.some(row=>String(row[5]??'').trim().replace(/^(file-|poll-)/,'').replace(/-sim$/,'').replaceAll('-','')===pending.key);
+  if(found)return false;
+  if(!confirm('La richiesta precedente potrebbe ancora comparire nel foglio. Hai verificato che manca e vuoi preparare una NUOVA richiesta con rischio di duplicazione?'))return false;
+  forget(pending.key);
+  return true;
+}
 export async function request(payload) {
   const key=payload?.action==='add'?await keyFor(payload):null;
   const abort = new AbortController();
@@ -38,6 +59,7 @@ export async function request(payload) {
     if(res.status===400 && key){forget(key);throw new Error('rejected');}
     if(res.status===409){
       const conflict=await res.json().catch(()=>({}));
+      if(conflict?.code==='NOT_APPENDED')throw new Error('notSaved');
       if(conflict?.code==='LIST_CHANGED')throw new Error('revision');
       throw new Error(conflict?.code==='DUPLICATE_REQUEST'?'duplicate':'conflict');
     }
@@ -61,7 +83,7 @@ export async function request(payload) {
     // Il QR di abbinamento appartiene solo al pannello amministrativo.
     const {settings,clock,health,rows,sheetId} = data;
     if(data.sheetError)throw new Error('sheet');
-    return {settings,clock,health,rows,sheetId,alarm:data.alarm,economy:data.economy,
+    return {settings,settingsVersion:data.settingsVersion,clock,health,rows,sheetId,alarm:data.alarm,economy:data.economy,
       hasLists:Number.isInteger(data.listSheet)||Boolean(data.lists?.length)};
   } finally { clearTimeout(timeout); }
 }

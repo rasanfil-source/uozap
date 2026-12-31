@@ -15,9 +15,9 @@ bundle_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 for required in package.json package-lock.json ritmo-demo.html src/index.js; do
   [[ -f "$source_dir/$required" ]] || { echo "Manca $required" >&2; exit 1; }
 done
-[[ -x /usr/bin/node ]] || { echo 'Installa prima Node >=22.16 da una fonte ufficiale verificata.' >&2; exit 1; }
-/usr/bin/node --input-type=module -e 'const [a,b]=process.versions.node.split(".").map(Number); if(a<22||(a===22&&b<16))process.exit(1)' || {
-  echo 'Node >=22.16 richiesto.' >&2; exit 1;
+[[ -x /usr/bin/node ]] || { echo 'Installa prima Node 22.x (almeno 22.16) da una fonte ufficiale verificata.' >&2; exit 1; }
+/usr/bin/node --input-type=module -e 'const [a,b]=process.versions.node.split(".").map(Number); if(a!==22||b<16)process.exit(1)' || {
+  echo 'Node 22.x (almeno 22.16) richiesto.' >&2; exit 1;
 }
 command -v npm >/dev/null
 command -v runuser >/dev/null
@@ -43,7 +43,10 @@ done
 chown -R ritmo:ritmo /opt/ritmo
 (
   cd /opt/ritmo
-  runuser -u ritmo -- env HOME=/var/lib/ritmo npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+  cache=$(mktemp -d)
+  trap 'rm -rf -- "$cache"' EXIT
+  chown ritmo:ritmo "$cache"
+  runuser -u ritmo -- env HOME=/var/lib/ritmo npm_config_cache="$cache" npm ci --omit=dev --ignore-scripts --no-audit --no-fund
   runuser -u ritmo -- /usr/bin/node scripts/check.mjs
   runuser -u ritmo -- /usr/bin/node --test --test-timeout=20000 test/*.test.js
 )

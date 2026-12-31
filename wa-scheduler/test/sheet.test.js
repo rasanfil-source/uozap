@@ -208,3 +208,40 @@ test('verifica mirata legge gli ID e una riga, rileva modifiche, spostamenti e d
   await assert.rejects(sheet.readClaim('id',2),/duplicato/);
   assert.equal(reads,4);
 });
+
+test('modifiche alla colonna H invalidano la scrittura in entrambe le direzioni',async()=>{
+  const sheet=fixture(), valid=JSON.stringify({name:'Test',values:['A','B']});
+  sheet.messageSheetId=1;
+  let row=['x','y','Test','','','abc','',valid],writes=0;
+  sheet.api={spreadsheets:{
+    batchUpdate:async()=>({data:{replies:[{createDeveloperMetadata:{developerMetadata:{metadataId:1}}}]}}),
+    values:{
+      get:async({range})=>({data:{values:range.endsWith('F2:F')?[['abc']]:[row]}}),
+      batchGetByDataFilter:async()=>({data:{valueRanges:[{valueRange:{values:[row]}}]}}),
+      batchUpdateByDataFilter:async()=>{writes++;return {data:{totalUpdatedRows:1}}}
+    }
+  }};
+  for(const cell of ['{','[',valid]){
+    const expected=await sheet.get('abc');
+    row[7]=cell;
+    assert.equal(await sheet.update('abc',{note:'vecchio'},expected),false);
+  }
+  assert.equal(writes,0);
+});
+
+test('pulizia limitata ai riferimenti Ritmo datati e scaduti del progetto',async()=>{
+  const sheet=fixture(),removed=[];
+  const old={metadataKey:'ritmo-write',metadataValue:'v1:'+(Date.now()-90000000),visibility:'PROJECT'};
+  const metadata=[old,{...old,metadataValue:'v1:'+Date.now()},{...old,metadataKey:'other'},
+    {...old,metadataValue:undefined},{...old,visibility:'DOCUMENT'}].map((m,i)=>({...m,metadataId:i+1}));
+  sheet.api={spreadsheets:{
+    get:async()=>({data:{sheets:[{properties:{title:'Messaggi',sheetId:1},developerMetadata:metadata}]}}),
+    batchUpdate:async({requestBody:{requests}})=>{
+      for(const entry of requests)if(entry.deleteDeveloperMetadata)removed.push(entry.deleteDeveloperMetadata.dataFilter.developerMetadataLookup.metadataId);
+      return {data:{replies:[{createDeveloperMetadata:{developerMetadata:{metadataId:9}}}]}};
+    },
+    values:{batchGetByDataFilter:async()=>({data:{valueRanges:[]}})}
+  }};
+  assert.equal(await sheet.setIds([{row:2,id:'abc'}]),false);
+  assert.deepEqual(removed,[1,9]);
+});
