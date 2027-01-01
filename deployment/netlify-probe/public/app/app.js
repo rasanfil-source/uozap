@@ -1,3 +1,4 @@
+import {reviewButtons} from './review.js';
 import { norm, safeContactName } from './scheduler-utils.js';
 import { quietQueue, serviceStatus, local, dayName, presets, recipients, validate, messages, duplicate, listDuplicate } from './model.js';
 import { request, newAfterReview } from './api.js';
@@ -244,6 +245,40 @@ function dismiss(event) {
 document.addEventListener('focusin',dismiss);
 document.addEventListener('pointerdown',dismiss);
 message.onfocus=()=>{ if(to.value.trim()) selectNames(to.value); };
+const upload=$('upload'), preview=$('attachment'), thumbnail=preview.querySelector('img');
+function clearFile(){
+  upload.value='';
+  thumbnail.removeAttribute('src');
+  preview.hidden=thumbnail.hidden=true;
+  preview.querySelector('span').textContent='';
+}
+$('attach').onclick=()=>upload.click();
+$('removeFile').onclick=clearFile;
+function encodeFile(file){
+  return new Promise((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onload=()=>resolve(reader.result);
+    reader.onerror=reader.onabort=reject;
+    reader.readAsDataURL(file);
+  });
+}
+function validFile(file){
+  return file.size>0 && file.size<=4000000 && file.name.length<=180 &&
+    ['image/jpeg','image/png','application/pdf','application/msword','application/vnd.openxmlformats-officedocument.wordprocessingml.document'].includes(file.type);
+}
+upload.onchange=async()=>{
+  const file=upload.files[0];
+  if(!file)return clearFile();
+  if(!validFile(file)){clearFile();return error('Scegli JPEG, PNG, PDF, DOC o DOCX fino a 4 MB.');}
+  error();
+  preview.hidden=false;
+  preview.querySelector('span').textContent=file.name;
+  thumbnail.hidden=true;
+  if(file.type.startsWith('image/'))try{
+    const src=await encodeFile(file);
+    if(upload.files[0]===file){thumbnail.src=src;thumbnail.hidden=false;}
+  }catch{if(upload.files[0]===file){clearFile();error('Impossibile leggere il file.');}}
+};
 function count() { $('count').textContent=message.value.length+' / 4000'; }
 message.oninput=count;
 function hideEmoji() {
@@ -335,10 +370,13 @@ function details(row) {
   $('bubble').textContent=row.text||(row.file?'Allegato':'');
   $('detailStatus').textContent=statusText(row.status);
   $('detailNote').textContent=row.status==='IN INVIO'?'Il servizio sta elaborando il messaggio.':row.note || (row.issue?'Verifica questa riga nel foglio.':'');
+  const matches=state.rows.filter(v=>v[5]===row.id);
+  if(matches.length===1 && matches[0][4]===row.note)
+    reviewButtons($('detailNote'),matches[0],state.settingsVersion,request,()=>{ $('detail').close();return refresh(); });
   $('copy').hidden=!row.text || row.text.length>4000 || saving || uncertain;
   $('copy').onclick=()=>{
     if(saving || uncertain) return;
-    if((message.value || selected.length || to.value) &&
+    if((upload.files.length || message.value || selected.length || to.value) &&
         !confirm('Sostituire la bozza e scegliere nuovi destinatari?')) return;
     $('detail').close();
     showView('write');
@@ -346,7 +384,7 @@ function details(row) {
     to.value='';
     drawChips();
     setWhen(presets(Date.now())[0]);
-    message.value=row.text;
+    clearFile();message.value=row.text;
     count();
     clearError();
     to.focus();
@@ -365,7 +403,7 @@ function messageCard(row) {
   summary.append(head,preview);
   if(row.issue || !row.waiting || row.status==='IN INVIO' || row.simulation) {
     summary.append(el('span',row.issue?'result issue':'result',statusText(row.status)));
-  } else if(row.at < Date.now()-120000) summary.append(el('span','result issue','Orario superato'));
+  } else if(row.at < Date.now()-120000) summary.append(el('span','result issue','In attesa di aggiornamento'));
   card.append(avatar(row.to),summary);
   return card;
 }
@@ -456,7 +494,7 @@ function unavailable(err) {
     directory=directoryLoad=undefined;
     $('dismiss').onclick=null;
     state=lists=catalog=undefined;
-    clearList();selected=[];to.value='';message.value='';drawChips();count();
+    clearList();selected=[];to.value='';message.value='';clearFile();drawChips();count();
     closeRecents();
     $('suggestions').textContent='';
     $('detail').close();
@@ -508,6 +546,9 @@ $('composer').onsubmit=async event=>{
   hideEmoji();
   const data={action:'add',date:$('day').value+' '+$('time').value,
     to:recipients([...selected,to.value].join(';')).join('; '),text:message.value};
+  const file=upload.files[0];
+  if(file && !validFile(file))return error('Allegato non valido o superiore a 4 MB.');
+  if(file)data.attachment={name:file.name,type:file.type};
   const problem=validate(data);
   if(problem) return error(problem[1],problem[0]);
   const before=state.settings;
@@ -522,12 +563,16 @@ $('composer').onsubmit=async event=>{
   updateControls();
   error();
   try {
+    if(file)try{data.attachment.base64=(await encodeFile(file)).split(',')[1];}
+    catch{return error('Impossibile leggere il file.');}
     if(reading) await reading;
     if(!await refresh()) return error('Nessuna richiesta di salvataggio inviata. Aggiorna i dati prima di riprovare.');
     if(state.economy?.stop || before.dryRun!==state.settings.dryRun || before.paused!==state.settings.paused)
       return error('La modalità di Ritmo è cambiata. Controllala prima di confermare di nuovo.');
     data.settingsVersion=state.settingsVersion;
     if(data.list?await listDuplicate(state.rows,data):duplicate(state.rows,data)) return error('Questo messaggio è già registrato per lo stesso orario e gli stessi destinatari.');
+    const compare={...data,compareFiles:true};
+    if(file && (data.list?await listDuplicate(state.rows,compare):duplicate(state.rows,compare)) && !confirm('Allegato già presente per questo orario. Hai verificato che il file sia diverso?'))return;
     const invalid=validate(data);
     if(invalid) return error(invalid[1]);
     let result;
@@ -549,7 +594,7 @@ $('composer').onsubmit=async event=>{
       return;
     }
     clearList();catalog=undefined;selected=[];
-    $('composer').reset();
+    $('composer').reset();clearFile();
     drawChips();
     count();
     setWhen(presets(Date.now())[0]);

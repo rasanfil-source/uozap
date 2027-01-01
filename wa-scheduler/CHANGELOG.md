@@ -1,3 +1,12 @@
+# 3.3.7 — candidata del 1 gennaio 2027
+
+- Fase 32. Controllo delle prenotazioni isolate ogni 30 minuti dopo il quarto errore. Il controllo può riconciliare il registro senza autorizzare il trasporto.
+- Fase 33. Decisioni per destinatario e ripresa controllata dal pannello e dalla PWA.
+- Fase 34. Allegati fino a 4 MB nella PWA, anche senza testo.
+- Fase 35. Il conteggio dei completati include le simulazioni. Un ritardo breve mostra l’attesa di aggiornamento.
+- Fase 36. La dashboard locale richiede l’accesso a Fogli soltanto. Il comando gruppi segnala l’accesso a WhatsApp anche in prova.
+- Fase 37. Controlli di sintassi estesi al cloud e a GAS. Limite PowerShell di 60 secondi per i test.
+
 # 3.3.6 · candidata del 31 dicembre 2026
 
 - Fase 26. Ripristino dello storico originale, correzioni prima del trasporto e controllo della proprietà prima del rilascio del foglio.

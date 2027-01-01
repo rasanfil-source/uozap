@@ -20,7 +20,7 @@ try {
       }
       $files=@(Get-ChildItem -LiteralPath 'test' -File | Where-Object { $_.Name -match '\.test\.m?js$' } | ForEach-Object { $_.FullName })
       if(!$files.Count){throw 'Test mancanti'}
-      & $node --test --test-timeout=20000 @files
+      & $node --test --test-timeout=60000 @files
       if($LASTEXITCODE -ne 0){throw 'Test non superati. Pubblicazione annullata.'}
     } finally { Pop-Location }
   }

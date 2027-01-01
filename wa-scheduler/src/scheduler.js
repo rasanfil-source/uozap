@@ -124,6 +124,8 @@ export class Scheduler {
         continue;
       }
       if (await this.#recover(r) === false) continue;
+      // A recovery probe may reconcile the journal but cannot transport.
+      if (this.cfg.eligible?.recoverOnly?.(r)) continue;
       usable.push(r);
     }
 

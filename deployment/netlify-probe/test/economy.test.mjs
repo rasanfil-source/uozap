@@ -183,3 +183,14 @@ test('dopo isolamento è ammesso solo il controllo scadenza, una volta',async t=
   await r.run(eligible=>assert.equal(eligible.expiryOnly({id:'abc'}),true));
   await r.tick();assert.equal(r.jobs.length,5);
 });
+
+test('IN INVIO dopo quattro errori rilegge solo il registro ogni mezz’ora',async t=>{
+  const r=rig(t);r.values[0][3]='IN INVIO';
+  for(const d of [5,15,30,29]){
+    await r.tick();await r.run(()=>{throw Object.assign(Error(),{code:'SHEET_RESULT'})});r.advance(d);
+  }
+  await r.tick();assert.equal(r.jobs.length,4);
+  r.advance(1);await r.tick();assert.equal(r.jobs.length,5);
+  await r.run(eligible=>assert.ok(eligible.recoverOnly({id:'abc'})));
+  await r.tick();assert.equal(r.jobs.length,5);
+});

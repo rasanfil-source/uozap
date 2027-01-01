@@ -43,7 +43,7 @@ export async function createDashboard({ cfg = loadConfig(), demo = false, sheet:
   let token = providedToken || '';
   if (!demo) {
     requireSheet(cfg);
-    if (!sheet) { const { GoogleSheet } = await import('./sheet.js'); sheet = new GoogleSheet(cfg, console); }
+    if (!sheet) { const { GoogleSheet } = await import('./sheet.js'); sheet = new GoogleSheet(cfg, console, { sheetsOnly:true }); }
     fs.mkdirSync(cfg.dataDir, { recursive: true, mode: 0o700 });
     const tokenFile = path.join(cfg.dataDir, 'dashboard-token');
     if (!token) {

@@ -11,6 +11,7 @@ import { Coordinator, installationId } from './coordinator.js';
 const cfg = loadConfig();
 const log = makeLogger(cfg.timezone);
 try {
+  if(cfg.dryRun) log.warn('Il comando gruppi apre WhatsApp e aggiorna la scheda Gruppi anche in prova. Nessun messaggio sarà inviato.');
   requireSheet(cfg);
   acquireLock(path.join(cfg.dataDir, 'worker-lock.sqlite'));
   if (fs.existsSync(path.join(cfg.dataDir, 'retired.json'))) throw new Error('Installazione disattivata per migrazione.');

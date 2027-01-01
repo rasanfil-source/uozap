@@ -1,3 +1,15 @@
+# Windows — fasi 32–37, 1 gennaio 2027
+
+PowerShell 7 e Node 22.24.0, installazioni da cache npm. Superati 169 test worker e 147 cloud, senza salti. Controllo sintattico su 28 file del worker e 58 del cloud, incluse PWA e sveglia GAS. Chrome con risposte simulate ha verificato anteprima, rimozione, programmazione di un PNG senza didascalia e comandi di decisione. La prova non attesta la consegna su WhatsApp.
+
+Il limite precedente di 20 secondi interrompeva occasionalmente flow.test.mjs e resilience.test.mjs. Il limite di 60 secondi riguarda il collaudo PowerShell, senza modifiche ai tempi di invio.
+
+Prima del rilascio verificare Node 22, disponibilità della CLI e configurazione privata di Engine. Restano le prove su servizi reali e l’installazione Linux. Non avviare un secondo motore sul foglio attivo.
+
+## Riesame dei rilievi
+
+F1–F5 e allegati trattati nelle fasi 32–35. F6 resta Node 22, anche se la suite precedente passa con Node 24. F7 ha già la gestione esterna degli errori di avvio. F8 mantiene il cron letterale controllato durante la preparazione. F9–F11 restano ottimizzazioni da misurare. F12 protegge dall’invalidazione durante la scrittura asincrona. F13 resta cosmetico. F14–F15 e F19 trattati. F16 conserva il ripiego configurabile. F17 smentito dallo ZIP PowerShell. F18 riguarda materiale locale escluso dal repository. F20 riserva lo spazio per la scrittura prima dell’ultima lettura per evitare attese dopo la verifica.
+
 # Verifica di Ritmo · 31 dicembre 2026
 
 ## Collaudo ripetibile senza pubblicare

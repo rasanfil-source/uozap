@@ -14,14 +14,14 @@ export default async function(request,context) {
     if(request.method==='POST') {
       const raw=await request.text(); if(Buffer.byteLength(raw)>MAX_FORM_BYTES) return new Response(null,{status:413,headers});
       data=JSON.parse(raw);
-      if(mobile && !['directory','catalog','add'].includes(data.action))return new Response(null,{status:400,headers});
+      if(mobile && !['review','directory','catalog','add'].includes(data.action))return new Response(null,{status:400,headers});
       if(mobile && data.action==='add'){
         // Preserve the installed client's request key across HTTP retransmissions.
         const key=request.headers.get('x-ritmo-add')||'';
         if(!/^[a-f0-9]{32}$/.test(key))return new Response(null,{status:400,headers});
         data.requestId=[key.slice(0,8),key.slice(8,12),key.slice(12,16),key.slice(16,20),key.slice(20)].join('-');
       }
-      if(!['directory','add','settings','pair','restore','pair-status','save-list','delete-list','reset-auto','catalog','migrate-list'].includes(data.action)) return new Response(null,{status:400,headers});
+      if(!['review','directory','add','settings','pair','restore','pair-status','save-list','delete-list','reset-auto','catalog','migrate-list'].includes(data.action)) return new Response(null,{status:400,headers});
     }
     const version=request.headers.get('x-ritmo-rows')||'';
     const query=mobile && !data ? '?view=app'+(/^[a-f0-9]{64}$/.test(version)?'&rows='+version:'') : '';

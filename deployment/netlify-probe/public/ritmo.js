@@ -75,7 +75,7 @@ function lateClock(data){
   return !data.settings.paused && !data.economy?.stop &&
     (!data.clock?.at || Date.now()-data.clock.at>(2*interval+(interval===1?1:5))*60000);
 }
-function render(data){state=data;$('compose').disabled=false;const cfg=data.settings;$('sheet').href=`https://docs.google.com/spreadsheets/d/${encodeURIComponent(data.sheetId)}/edit`;$('pending').textContent=data.queue?.count ?? data.rows.filter(v=>v.slice(0,3).some(x=>String(x??'').trim())&&['','DA INVIARE','IN INVIO'].includes(statusOf(v))).length;$('sent').textContent=data.rows.filter(v=>statusOf(v)==='INVIATO').length;$('mode').textContent=cfg.paused?'In pausa':cfg.dryRun?'Simulazione attiva':'Invii automatici';const last=data.clock?.at;$('clock').textContent=last?`Ultimo controllo: ${new Intl.DateTimeFormat('it-IT',{timeStyle:'short',timeZone:'Europe/Rome'}).format(last)}`:'Timer non ancora verificato';if(lateClock(data))$('clock').textContent='Ultimo controllo in ritardo. Verifica il timer.';$('delivery').value=cfg.dryRun?'simulation':'live';$('pause').disabled=false;$('pause').textContent=cfg.paused?'Riprendi programmazione':'Metti in pausa';$('health').textContent=data.health?.at && Date.now()-data.health.at>=86400000?'Verifica WhatsApp da aggiornare. Ultimo esito registrato · '+(data.health.message||'sconosciuto'):data.health?.message||'Nessuna verifica recente';renderRows(data);renderConnection(data);
+function render(data){state=data;$('compose').disabled=false;const cfg=data.settings;$('sheet').href=`https://docs.google.com/spreadsheets/d/${encodeURIComponent(data.sheetId)}/edit`;$('pending').textContent=data.queue?.count ?? data.rows.filter(v=>v.slice(0,3).some(x=>String(x??'').trim())&&['','DA INVIARE','IN INVIO'].includes(statusOf(v))).length;$('sent').textContent=data.rows.filter(v=>['INVIATO','SIMULATO'].includes(statusOf(v))).length;$('mode').textContent=cfg.paused?'In pausa':cfg.dryRun?'Simulazione attiva':'Invii automatici';const last=data.clock?.at;$('clock').textContent=last?`Ultimo controllo: ${new Intl.DateTimeFormat('it-IT',{timeStyle:'short',timeZone:'Europe/Rome'}).format(last)}`:'Timer non ancora verificato';if(lateClock(data))$('clock').textContent='Ultimo controllo in ritardo. Verifica il timer.';$('delivery').value=cfg.dryRun?'simulation':'live';$('pause').disabled=false;$('pause').textContent=cfg.paused?'Riprendi programmazione':'Metti in pausa';$('health').textContent=data.health?.at && Date.now()-data.health.at>=86400000?'Verifica WhatsApp da aggiornare. Ultimo esito registrato · '+(data.health.message||'sconosciuto'):data.health?.message||'Nessuna verifica recente';renderRows(data);renderConnection(data);
 }
 let parseDate, page=0;
 const pageSize=40;
@@ -107,6 +107,8 @@ function renderRows(data){
       const status=pending && String(v[4]||'').startsWith('⚠')?'DA CONTROLLARE':
         pending && /^(?:file-|poll-)?[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}-sim$/i.test(v[5])?'SIMULAZIONE PROGRAMMATA':
         raw||'IN PROGRAMMA';badge.className='badge '+(status==='INVIATO'?'ok':/ERRORE|BLOCCATO|DA VERIFICARE|DA CONTROLLARE/.test(status)?'error':/SCADUTO|PARZIALE|SIMULATO/.test(status)?'warn':'');badge.textContent=status;badge.title=v[4]||'';td.append(badge);
+      if(['DA VERIFICARE','PARZIALE','ERRORE'].includes(raw))
+        import('./app/review.js').then(({reviewButtons})=>reviewButtons(td,v,data.settingsVersion,api,()=>refresh()));
         if(v[4]){
           const details=document.createElement('details'), summary=document.createElement('summary');
           summary.textContent='Esito';

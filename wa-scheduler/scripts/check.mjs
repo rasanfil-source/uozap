@@ -17,3 +17,6 @@ for(const [,attrs,script] of scripts){
 const pkg=JSON.parse(fs.readFileSync('package.json')),lock=JSON.parse(fs.readFileSync('package-lock.json'));
 if(pkg.version!==lock.version || pkg.engines.node!==lock.packages[''].engines.node)throw new Error('package e lockfile non allineati');
 console.log(`Sintassi verificata: ${files.length} file. Versione e requisito Node allineati.`);
+
+if(fs.existsSync('../deployment/netlify-probe/check-cloud.mjs'))
+  await import('../../deployment/netlify-probe/check-cloud.mjs');

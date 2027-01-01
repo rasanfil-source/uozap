@@ -116,3 +116,17 @@ La preparazione della pubblicazione richiede le dipendenze installate nelle due 
 - Prima della migrazione sono disponibili al massimo 30 liste salvate. Da **Importa lista** si può selezionare una lista ed eliminarla dopo conferma. La modifica viene rifiutata se la lista è cambiata o è già stata trasferita. Le programmazioni salvate mantengono i propri destinatari. Dopo la migrazione gestisci le liste nel foglio.
 - La PWA visibile aggiorna la coda ogni tre minuti se vuota o con sole righe regolari distanti più di cinque minuti, ogni minuto negli altri casi. Restano i controlli al ritorno nella pagina e prima del salvataggio. Il motore legge comunque il foglio a ciascuna richiesta. Riutilizza le righe già visualizzate solo se l'impronta di foglio e contenuto coincide. Lo stato del servizio è sempre aggiornato con la risposta corrente.
 - La conferma WhatsApp vale come accettazione del server. Per un allegato il limite cloud di 20 secondi comprende anche il caricamento tramite la libreria. Un errore dopo l'avvio del trasporto richiede verifica. Il recupero del file dall'archivio avviene prima del trasporto e può essere ripetuto se il guasto è temporaneo.
+
+## Conferme e allegati nella 3.3.7
+
+Nel dettaglio dello storico della PWA o nella riga del pannello, verifica la chat del destinatario indicato prima di scegliere RICEVUTO o NON RICEVUTO. La seconda scelta può far ripartire il messaggio. Una consegna tardiva può generare un duplicato. Il comando registra la decisione in G. Il motore la applica al ciclo successivo se la programmazione è attiva. In caso di errore aggiorna il foglio e verifica G prima di ripetere l’operazione.
+
+RIPRENDI richiede una riga PARZIALE o ERRORE con registro coerente, senza destinatario incerto e nei limiti di ritardo. Il motore conserva le consegne registrate.
+
+| Funzione | PWA | Pannello cloud | Dashboard locale |
+|---|---|---|---|
+| Conferma e ripresa | Sì | Sì | Sì, registro locale |
+| Nuovo allegato | Graffetta | Selettore file | Usare il percorso cloud per le righe cloud |
+| Abbinamento cloud | Dal pannello | Sì | Sessione indipendente |
+
+La graffetta ammette JPEG, PNG, PDF, DOC e DOCX fino a 4.000.000 byte. È possibile omettere il testo. Un file non viene copiato da una vecchia riga. Se il salvataggio è incerto verifica lo storico prima di creare una nuova richiesta.

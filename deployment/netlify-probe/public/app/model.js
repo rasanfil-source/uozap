@@ -56,7 +56,7 @@ export function validate(payload, now=Date.now()) {
   if(payload.to.length>1000) return ['to','Riduci il numero di destinatari. Il limite complessivo è di 1000 caratteri.'];
   const bad = names.find(v=>looksLikePhone(v) && !/^\d{1,5}$/.test(v) && !normalizePhone(v));
   if(bad) return ['to','Controlla il numero «'+bad+'» e il prefisso internazionale.'];
-  if(!payload.text.trim()) return ['message','Scrivi il messaggio prima di programmarlo.'];
+  if(!payload.text.trim() && !payload.attachment) return ['message','Scrivi il messaggio prima di programmarlo.'];
   if(payload.text.length>4000) return ['message','Il messaggio supera il limite di 4000 caratteri.'];
   if(!/^\d{4}-\d\d-\d\d \d\d:\d\d$/.test(payload.date)) return ['day','Scegli data e ora.'];
   const at = parseSheetDate(payload.date,zone);
@@ -113,6 +113,7 @@ function compatibleMode(row,data){
   return !match || Boolean(match[1])===data.simulation;
 }
 function sameContent(row,data){
+  if(data.compareFiles)return compatibleMode(row,data) && String(row[5]||'').trim().startsWith('file-');
   if(!compatibleMode(row,data))return false;
   const id=String(row[5]??'').trim();
   if(id.startsWith('file-') || data.attachment){

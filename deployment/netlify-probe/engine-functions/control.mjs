@@ -1,3 +1,5 @@
+import {createBlobJournal} from '../blob-journal.mjs';
+import {reviewPatch} from '../review-row.mjs';
 import {tabs,timezone,contactsRange} from '../sheet-config.mjs';
 import {refreshAlarm} from '../alarm.mjs';
 import {safetyMinutes} from '../timing.mjs';
@@ -113,7 +115,19 @@ export default async function(request,context) {
       const health=await controls().get('health',{type:'json'});
       return Response.json({pairing,health},{headers});
     }
-    if(data.action==='migrate-list'){
+    if(data.action==='review'){
+      const config=await readSettings(controls());
+      const id=String(data.row?.[5]??'').trim();
+      if(!id || !config.version || data.version!==config.version)throw conflict();
+      const sheet=await googleSheet();
+      const hits=(await sheet.readMessages()).rows.filter(row=>row.id===id);
+      if(hits.length!==1)throw conflict();
+      const dryRun=config.settings.dryRun;
+      const journal=createBlobJournal({blobs:store('ritmo-message-journal'),key:await sessionKey(),dryRun});
+      const patch=reviewPatch(hits[0],await journal.get(id),data,dryRun);
+      if(!patch || (await readSettings(controls())).version!==data.version ||
+         !await sheet.update(id,patch,hits[0]))throw conflict();
+    } else if(data.action==='migrate-list'){
       return Response.json(await migrate(controls(),await sheetClient(),process.env.SHEET_ID),{headers});
     } else if(data.action==='catalog'){
       const excluded=[];
@@ -239,7 +253,7 @@ export default async function(request,context) {
       if(r.status!==202) throw new Error('Worker non disponibile');
     } else return new Response(null,{status:400,headers});
     let alarmOk=true;
-    if(['add','settings','reset-auto'].includes(data.action)){
+    if(['review','add','settings','reset-auto'].includes(data.action)){
       // Reserve time for the response even after a slow append. Keep the refresh alive where supported.
       const budget=Math.max(1,16500-(Date.now()-started));
       const remaining=Math.min(5000,budget);

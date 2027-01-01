@@ -79,7 +79,8 @@ export function plan(rows,cfg,s,now=Date.now()){
       let retry=s.retries?.[k];
       if(completed.has(k)){
         const count=(retry?.count||0)+1;
-        retry={count,next:count>delays.length?0:s.at+delays[count-1]*minute};
+        // Reconcile reservations on the ordinary clock, never in a tight loop.
+        retry={count,next:status==='IN INVIO' && count>delays.length?s.at+30*minute:count>delays.length?0:s.at+delays[count-1]*minute};
       }
       if(retry)retries[k]={...retry,row};
       return retry;
@@ -92,6 +93,11 @@ export function plan(rows,cfg,s,now=Date.now()){
         const when=parseSheetDate(v[0],timezone);
         if(when>now)wake(when);
       }
+      return;
+    }
+    if(status==='IN INVIO' && retry && (!retry.next || retry.count>delays.length)){
+      if(retry.next>now)wake(retry.next);
+      else batch.push({key,row,identity:digest(id||row),recoverOnly:true});
       return;
     }
     if(retry && !retry.next){
@@ -156,6 +162,8 @@ export async function execute(db,token,cfg,run){
   if(!await save({...s,phase:'running',at,next:at+21*minute}))return;
   const ids=new Set(s.batch?.map(x=>x.identity));
   const eligible=r=>!s.batch||ids.has(digest(r.id||r.row));
+  const recovering=new Set(s.batch?.filter(x=>x.recoverOnly).map(x=>x.identity));
+  eligible.recoverOnly=r=>recovering.has(digest(r.batchRow ?? (r.id||r.row)));
   const expiring=new Set(s.batch?.filter(x=>x.expiryOnly).map(x=>x.identity));
   eligible.expiryOnly=r=>expiring.has(digest(r.batchRow ?? (r.id||r.row)));
   const deferred=new Set();
