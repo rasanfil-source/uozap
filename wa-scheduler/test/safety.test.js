@@ -4,8 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { once } from 'node:events';
-import { EventEmitter } from 'node:events';
+import { once, EventEmitter } from 'node:events';
 import { Scheduler } from '../src/scheduler.js';
 import { State } from '../src/state.js';
 import { acquireLock } from '../src/lock.js';
@@ -253,4 +252,12 @@ test('release-owner da altra installazione non disattiva la macchina locale',asy
 test('progetto Google opzionale e segnaposto non ammesso',()=>{
   assert.equal(loadConfig({GOOGLE_PROJECT_ID:''}).googleProjectId,'');
   assert.throws(()=>loadConfig({GOOGLE_PROJECT_ID:'your-google-project'}),/GOOGLE_PROJECT_ID/);
+});
+
+test('seriale a ridosso della mezzanotte arrotonda al giorno seguente',()=>{
+  for(const n of [46000,46343,46344]){
+    const next=parseSheetDate(n+1,'Europe/Rome');
+    assert.ok(next);
+    assert.equal(parseSheetDate(n+0.999999,'Europe/Rome'),next);
+  }
 });

@@ -95,21 +95,16 @@ export function parseSheetDate(value, timeZone) {
 }
 
 /** gg/mm/aaaa hh:mm:ss nel fuso indicato. */
+let localFormatter, localZone;
 export function formatLocal(epochMs, timeZone) {
-  const p = Object.fromEntries(
-    new Intl.DateTimeFormat('en-GB', {
-      timeZone,
-      hourCycle: 'h23',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-    })
-      .formatToParts(new Date(epochMs))
-      .map((x) => [x.type, x.value]),
-  );
+  if(!localFormatter || localZone!==timeZone){
+    localFormatter=new Intl.DateTimeFormat('en-GB',{
+      timeZone,hourCycle:'h23',year:'numeric',month:'2-digit',day:'2-digit',
+      hour:'2-digit',minute:'2-digit',second:'2-digit'
+    });
+    localZone=timeZone;
+  }
+  const p=Object.fromEntries(localFormatter.formatToParts(new Date(epochMs)).map(x=>[x.type,x.value]));
   return `${p.day}/${p.month}/${p.year} ${p.hour}:${p.minute}:${p.second}`;
 }
 

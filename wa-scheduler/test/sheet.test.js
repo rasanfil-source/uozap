@@ -1,8 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import { GoogleSheet } from '../src/sheet.js';
 
 test('worker cloud: usa il segreto in memoria e limita lo scope a Fogli', async () => {
@@ -16,15 +13,15 @@ test('worker cloud: usa il segreto in memoria e limita lo scope a Fogli', async 
 });
 
 function fixture() {
-  const file=path.join(fs.mkdtempSync(path.join(os.tmpdir(),'ritmo-sheet-')),'key.json');fs.writeFileSync(file,JSON.stringify({project_id:'fake-project',client_email:'fake@example.test',private_key:'unused'}));
-  const sheet=new GoogleSheet({keyFile:file,sheetId:'test',tabs:{messages:'Messaggi',contacts:'Rubrica',groups:'Gruppi'}},{info(){}});
+  const credentialsJson=JSON.stringify({project_id:'fake-project',client_email:'fake@example.test',private_key:'unused'});
+  const sheet=new GoogleSheet({sheetId:'test',tabs:{messages:'Messaggi',contacts:'Rubrica',groups:'Gruppi'}},{info(){}},{credentialsJson});
   return sheet;
 }
 test('adattatore Google: rilettura comprende testo, destinatari, ID e azione',async()=>{
   const s=fixture();s.api={spreadsheets:{values:{get:async()=>({data:{values:[[],['17/11/2026 10:00','Mario','Testo','IN INVIO','token','abc','RICEVUTO 1234abcd']]}})}}};const row=await s.get('abc');assert.equal(row.text,'Testo');assert.equal(row.to,'Mario');assert.equal(row.action,'RICEVUTO 1234abcd');assert.equal(row.row,2);
 });
 test('adattatore Google: legge e valida il sondaggio in colonna H',async()=>{
-  const s=fixture();s.api={spreadsheets:{values:{get:async()=>({data:{values:[[],['17/11/2026 10:00','Mario','Quale?','IN PROGRAMMA','','id','',JSON.stringify({name:'Quale?',values:['A','B'],selectableCount:2})]]}})}}};const row=await s.get('id');assert.equal(row.poll.selectableCount,2);assert.equal(row.poll.values[1],'B');
+  const s=fixture();s.api={spreadsheets:{values:{get:async()=>({data:{values:[[],['17/11/2026 10:00','Mario','Quale?','DA INVIARE','','id','',JSON.stringify({name:'Quale?',values:['A','B'],selectableCount:2})]]}})}}};const row=await s.get('id');assert.equal(row.poll.selectableCount,2);assert.equal(row.poll.values[1],'B');
 });
 test('adattatore Google: ID duplicati impediscono scritture per ID',async()=>{
   const s=fixture();let writes=0;s.api={spreadsheets:{values:{get:async()=>({data:{values:[['abc'],['abc']]}}),batchUpdate:async()=>writes++}}};await assert.rejects(s.update('abc',{status:'IN INVIO'}),/duplicato/);assert.equal(writes,0);
@@ -221,7 +218,7 @@ test('modifiche alla colonna H invalidano la scrittura in entrambe le direzioni'
       batchUpdateByDataFilter:async()=>{writes++;return {data:{totalUpdatedRows:1}}}
     }
   }};
-  for(const cell of ['{','[',valid]){
+  for(const cell of ['{','[',valid,'',valid,JSON.stringify({name:'Test',values:['A','C']}),valid]){
     const expected=await sheet.get('abc');
     row[7]=cell;
     assert.equal(await sheet.update('abc',{note:'vecchio'},expected),false);

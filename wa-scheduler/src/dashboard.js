@@ -28,8 +28,8 @@ export const sampleRows = (timezone, now = Date.now()) => {
     return formatLocal(noon, timezone).slice(0, 10) + ' ' + String(hour).padStart(2, '0') + ':30';
   };
   return [
-    { id: 'demo-1', date: date(0, 18), to: 'Gruppo volontari', text: 'Ciao a tutti! Vi ricordo il nostro incontro di domani alle 18:30. Ci vediamo in sede 🌿', status: 'DA INVIARE', note: '', action: '' },
-    { id: 'demo-2', date: date(0, 19), to: 'Mario; Anna; Luca', text: 'Tutto confermato per sabato? Fatemi sapere quando riuscite.', status: 'DA VERIFICARE', note: 'Conferma non ricevuta per Anna. Verifica la chat prima di decidere.', action: '' },
+    { id: 'demo-1', date: date(formatLocal(now,timezone).slice(11,16)>='18:30'?1:0, 18), to: 'Gruppo volontari', text: 'Ciao a tutti! Vi ricordo il nostro incontro di domani alle 18:30. Ci vediamo in sede 🌿', status: 'DA INVIARE', note: '', action: '' },
+    { id: 'demo-2', date: date(formatLocal(now,timezone).slice(11,16)<'19:30'?-1:0, 19), to: 'Mario; Anna; Luca', text: 'Tutto confermato per sabato? Fatemi sapere quando riuscite.', status: 'DA VERIFICARE', note: 'Conferma non ricevuta per Anna. Verifica la chat prima di decidere.', action: '' },
     { id: 'demo-3', date: date(1, 9), to: 'Equipe organizzativa', text: 'Buongiorno! Ecco il promemoria per la riunione: portate le vostre idee, al caffè pensiamo noi ☕', status: 'DA INVIARE', note: '', action: '' },
     { id: 'demo-4', date: date(1, 12), to: 'Laura', text: 'Ciao Laura, ti mando il programma aggiornato appena è pronto. A presto!', status: 'DA INVIARE', note: '', action: '' },
     { id: 'demo-5', date: date(2, 17), to: 'Gruppo volontari', text: 'Grazie per esserci stati. È stato bello ritrovarsi e costruire qualcosa insieme.', status: 'DA INVIARE', note: '', action: '' },

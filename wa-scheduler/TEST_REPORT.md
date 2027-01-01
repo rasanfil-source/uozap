@@ -1,3 +1,11 @@
+# Windows — fasi 38–43, 1 gennaio 2027
+
+Node 22.24.0, installazioni npm ci offline in copia isolata. Verificata la corrispondenza delle versioni installate con entrambi i lockfile. Worker 171 test, cloud 148, senza salti. Controlli sintattici su 28 file worker e 58 cloud, inclusi PWA e GAS.
+
+Chrome con demo locale e dati sintetici. Verificati cambio di vista, chiusura della ricerca, selezione delle righe incerte, spunte e proposta delle 03:00 al ritorno all’ora solare italiana del 31 ottobre 2027. Con destinatari su due righe la copia conserva due nomi separati da punto e virgola. Due clic sulla ripresa durante una risposta sospesa producono una sola richiesta simulata.
+
+Le prove non misurano il comportamento dei servizi esterni. Restano da verificare il rilascio effettivo e la consegna sui dispositivi.
+
 # Windows — fasi 32–37, 1 gennaio 2027
 
 PowerShell 7 e Node 22.24.0, installazioni da cache npm. Superati 169 test worker e 147 cloud, senza salti. Controllo sintattico su 28 file del worker e 58 del cloud, incluse PWA e sveglia GAS. Chrome con risposte simulate ha verificato anteprima, rimozione, programmazione di un PNG senza didascalia e comandi di decisione. La prova non attesta la consegna su WhatsApp.

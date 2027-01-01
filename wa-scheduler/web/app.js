@@ -49,14 +49,15 @@ function badge(row){
   if(pending && String(row.note||'').startsWith('⚠'))return el('span','status-badge error','Da controllare');
   if(pending && row.simulation)return el('span','status-badge','Simulazione programmata');
   const s=row.status || 'DA INVIARE';
-  const text={'DA INVIARE':'In programma','IN INVIO':'In invio','INVIATO':'Inviato','SIMULATO':'Simulato','DA VERIFICARE':'Da verificare','PARZIALE':'Parziale','ERRORE':'Errore','SCADUTO':'Scaduto','BLOCCATO':'Bloccato'}[s] || s;
+  const text={'IN PROGRAMMA':'In programma','ANNULLATO':'Annullato','ELIMINATO':'Eliminato','CANCELLATO':'Cancellato','SOSPESO':'Sospeso','DA INVIARE':'In programma','IN INVIO':'In invio','INVIATO':'Inviato','SIMULATO':'Simulato','DA VERIFICARE':'Da verificare','PARZIALE':'Parziale','ERRORE':'Errore','SCADUTO':'Scaduto','BLOCCATO':'Bloccato'}[s] || s;
   const cls=s==='DA VERIFICARE'?'uncertain':['INVIATO','SIMULATO'].includes(s)?'complete':['ERRORE','PARZIALE','SCADUTO','BLOCCATO'].includes(s)?'error':'';
   return el('span',`status-badge ${cls}`,text);
 }
 const isPending=r=>['','DA INVIARE','IN INVIO'].includes(r.status);
 const isUncertain=r=>r.status==='DA VERIFICARE' || r.uncertain;
 function avatar(to){
-  const multiple=to.includes(';'), group=/gruppo|equipe|catech|team/i.test(to);
+  const multiple=/[;\r\n]/.test(to), type=data?.contacts?.find(([name])=>name===to)?.[1];
+  const group=type?type.startsWith('Gruppo'):/gruppo|equipe|catech|team/i.test(to);
   const a=el('span',`recipient-avatar ${multiple?'multi':group?'':'person'}`);
   if(multiple || group)a.append(icon('users'));else a.textContent=to.slice(0,2).toUpperCase();
   return a;
@@ -87,7 +88,7 @@ function render(){
   if(next){ const dt=dateInfo(next.when); $('#next-time').textContent=`${dt.day}, alle ${dt.time}`; $('#next-recipient').textContent=next.to; $('#next-text').textContent=next.text; $('#next-footer').textContent=data.demo || data.dryRun?'È una prova: nessun invio reale.':'Programmato. Puoi pensarci meno.'; }
   else{ $('#next-time').textContent='Hai spazio per nuove parole';$('#next-recipient').textContent='Il prossimo momento lo scegli tu.';$('#next-text').textContent='Programma un messaggio e ritrovalo qui, pronto per partire.';$('#next-footer').textContent='Il tuo tempo, ritrovato.'; }
   $('#next-detail').onclick=()=>next?showDetail(next):openCompose();
-  renderWeek();renderView();
+  renderView();
   $('#contacts-list').replaceChildren(...data.contacts.map(([name])=>{const o=el('option');o.value=name;return o;}));
 }
 function renderWeek(){
@@ -102,7 +103,7 @@ function renderWeek(){
 }
 function renderList(){
   if(!data)return;
-  let rows=data.rows.filter(r=>view!=='history' || filter==='pending' || !isPending(r));
+  let rows=data.rows.filter(r=>view!=='history' || !isPending(r) || isUncertain(r));
   if(filter==='pending')rows=rows.filter(isPending);if(filter==='uncertain')rows=rows.filter(isUncertain);
   if(selectedDay)rows=rows.filter(r=>Number.isFinite(r.when)&&dayKey(r.when)===selectedDay);
   if(search)rows=rows.filter(r=>`${r.to} ${r.text}`.toLocaleLowerCase('it').includes(search));
@@ -125,7 +126,11 @@ function renderView(){
   const secondary=$('#secondary-view');const isList=['agenda','history'].includes(view);$('#agenda-layout').hidden=!isList;secondary.hidden=isList;
   $('#list-title').textContent=view==='history'?'La tua attività':'La tua agenda';
   $('#list-subtitle').textContent=view==='history'?'Le parole passate e quelle da verificare.':'Tutto pronto, senza fretta.';
-  if(isList){renderList();return;}
+  if(isList){
+    $('#week-strip').hidden=view==='history';
+    $('[data-filter="pending"]').hidden=view==='history';
+    renderWeek();renderList();return;
+  }
   secondary.replaceChildren();const panel=el('div','secondary-panel');secondary.append(panel);
   if(view==='contacts'){
     panel.append(el('h2','','Persone e gruppi, vicini.'));const grid=el('div','contacts-grid');panel.append(grid);
@@ -148,18 +153,26 @@ async function refresh(showNotice=false){
 }
 function openCompose(copy={}){
   if(!data)return;
-  composingId=crypto.randomUUID();$('#compose-form').reset();$('#recipient').value=copy.to || '';$('#message-text').value=copy.text || '';$('#compose-error').hidden=true;
-  const later=Date.now()+3600000;$('#send-date').value=dayKey(later);$('#send-time').value=dateInfo(later).time;
+  composingId=crypto.randomUUID();$('#compose-form').reset();$('#recipient').value=String(copy.to || '').split(/[;\r\n]+/).map(x=>x.trim()).filter(Boolean).join('; ');$('#message-text').value=copy.text || '';$('#compose-error').hidden=true;
+  let later=Date.now()+3600000;
+  // Skip repeated local minutes during the autumn clock change.
+  const wall=new Intl.DateTimeFormat('it-IT',{timeZone:data.timezone,dateStyle:'short',timeStyle:'short'});
+  for(let i=0;i<180;i++){
+    const label=wall.format(later);
+    if(![-3600000,3600000].some(offset=>wall.format(later+offset)===label))break;
+    later+=60000;
+  }
+  $('#send-date').value=dayKey(later);$('#send-time').value=dateInfo(later).time;
   $('#compose-mode').textContent=data.demo?'Demo interattiva: questo messaggio resterà nella demo.':data.dryRun?'Modalità prova: il messaggio verrà soltanto simulato.':'Invio reale: il messaggio partirà dal tuo numero WhatsApp.';
   $('#compose-mode').classList.toggle('real',!data.demo&&!data.dryRun);$('#compose-timezone').textContent=`Orario nel fuso ${data.timezone}`;
   updatePreview();$('#compose-dialog').showModal();
 }
-function updatePreview(){$('#chat-preview-text').textContent=$('#message-text').value || 'Le tue parole compariranno qui.';$('#char-count').textContent=$('#message-text').value.length;$('#chat-preview-time').textContent=`${$('#send-time').value || '—'}  ✓✓`;}
+function updatePreview(){$('#chat-preview-text').textContent=$('#message-text').value || 'Le tue parole compariranno qui.';$('#char-count').textContent=$('#message-text').value.length;$('#chat-preview-time').firstChild.textContent=($('#send-time').value || '—')+' ';}
 function showDetail(row){
   currentMessage=row;const host=$('#detail-body');host.replaceChildren();
   const summary=el('div','detail-summary');summary.append(el('h3','',row.to),badge(row));host.append(summary);
   const dt=dateInfo(row.when);host.append(el('p','detail-meta',`${dt.day}, alle ${dt.time} · ${data.timezone}`),el('div','detail-message',row.text));
-  if(row.uncertain && row.decisionCode){
+  if(row.status==='DA VERIFICARE' && row.uncertain && row.decisionCode){
     const box=el('section','verification');box.append(el('h3','',`È arrivato a ${row.uncertain}?`),el('p','',`Controlla la conversazione WhatsApp con ${row.uncertain}. La tua conferma riguarda solo questo destinatario. Dopo la verifica, Ritmo potrà proseguire con gli altri.`));
     const statuses=el('div','recipient-statuses');
     for(const name of row.to.split(/[;\n]/).map(s=>s.trim()).filter(Boolean)){const line=el('div','recipient-status');line.append(el('span','',name),el('small','',row.delivered.includes(name)?'Invio registrato':name===row.uncertain?'Esito incerto':'Ancora da tentare'));statuses.append(line);}
@@ -171,7 +184,7 @@ function showDetail(row){
     box.append(buttons);host.append(box);
   }
   if(row.note)host.append(el('p','detail-note',row.note));
-  if(['ERRORE','PARZIALE'].includes(row.status) && !row.uncertain){const retry=el('button','button quiet','Rimetti in programma i destinatari mancanti');retry.onclick=async()=>{try{await post(`/api/messages/${row.id}/retry`,{});$('#detail-dialog').close();toast('Messaggio rimesso in programma.');await refresh();}catch(e){toast(e.message);}};host.append(retry);}
+  if(['ERRORE','PARZIALE'].includes(row.status) && !row.uncertain){const retry=el('button','button quiet','Rimetti in programma i destinatari mancanti');retry.onclick=async()=>{if(retry.disabled)return;retry.disabled=true;try{await post(`/api/messages/${row.id}/retry`,{});$('#detail-dialog').close();toast('Messaggio rimesso in programma.');await refresh();}catch(e){toast(e.message);retry.disabled=false;}};host.append(retry);}
   const complex = row.poll || row.pollError || /^(file|poll)-/.test(row.id) || /^ALLEGATO:/i.test(row.action||'');
   $('#duplicate-message').disabled=Boolean(complex || row.uncertain) || row.status==='IN INVIO';
   $('#duplicate-message').title=complex?'Ricrea il sondaggio o ricarica il file dal pannello cloud.':row.uncertain?'Risolvi prima l’esito incerto':'';
@@ -179,7 +192,8 @@ function showDetail(row){
 }
 document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>{view=b.dataset.view;selectedDay=null;filter='all';renderView();});
 document.querySelectorAll('[data-filter]').forEach(b=>b.onclick=()=>{filter=b.dataset.filter;renderList();});
-document.querySelectorAll('[data-filter]').forEach((button,index,buttons)=>button.addEventListener('keydown',event=>{
+document.querySelectorAll('[data-filter]').forEach(button=>button.addEventListener('keydown',event=>{
+  const buttons=[...document.querySelectorAll('[data-filter]:not([hidden])')],index=buttons.indexOf(button);
   let target;
   if(event.key==='ArrowRight')target=(index+1)%buttons.length;
   else if(event.key==='ArrowLeft')target=(index+buttons.length-1)%buttons.length;
@@ -189,10 +203,10 @@ document.querySelectorAll('[data-filter]').forEach((button,index,buttons)=>butto
 }));
 document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>document.getElementById(b.dataset.close).close());
 $('#new-message').onclick=()=>openCompose();$('#refresh').onclick=()=>refresh(true);
-$('#search-toggle').onclick=()=>{$('#search-box').hidden=!$('#search-box').hidden;if(!$('#search-box').hidden)$('#search').focus();};
+$('#search-toggle').onclick=()=>{$('#search-box').hidden=!$('#search-box').hidden;if(!$('#search-box').hidden)$('#search').focus();else{search=$('#search').value='';renderList();}};
 $('#search').oninput=e=>{search=e.target.value.toLocaleLowerCase('it').trim();renderList();};
 $('#sheet-link').onclick=()=>data?.sheetUrl?window.open(data.sheetUrl,'_blank','noopener,noreferrer'):toast('Nella demo il foglio Google non è collegato.');
-$('#show-uncertain').onclick=()=>{view='agenda';filter='uncertain';selectedDay=null;renderView();$('#message-list').scrollIntoView({behavior:'smooth',block:'center'});};
+$('#show-uncertain').onclick=()=>{search=$('#search').value='';view='agenda';filter='uncertain';selectedDay=null;renderView();$('#message-list').scrollIntoView({behavior:'smooth',block:'center'});};
 $('#duplicate-message').onclick=()=>{const row=currentMessage;$('#detail-dialog').close();openCompose(row);};
 $('#message-text').oninput=updatePreview;$('#send-time').oninput=updatePreview;
 $('#compose-form').onsubmit=async e=>{
@@ -201,7 +215,7 @@ $('#compose-form').onsubmit=async e=>{
   try{await post('/api/messages',{date,to:$('#recipient').value.trim(),text:$('#message-text').value,id:composingId});$('#compose-dialog').close();toast(data.demo?'Aggiunto alla demo. Nessun invio reale.':'Messaggio aggiunto alla tua agenda.');selectedDay=null;view='agenda';filter='all';await refresh();}
   catch(error){$('#compose-error').textContent=error.message;$('#compose-error').hidden=false;}finally{b.disabled=false;}
 };
-$('#login-form').onsubmit=async e=>{e.preventDefault();accessToken=$('#access-token').value.trim();try{data=await api('/api/state');sessionStorage.setItem('ritmo-token',accessToken);$('#login-dialog').close();$('#access-token').value='';render();}catch(error){$('#login-error').textContent=error.message;}};
+$('#login-form').onsubmit=async e=>{e.preventDefault();accessToken=$('#access-token').value.trim();try{data=await api('/api/state');sessionStorage.setItem('ritmo-token',accessToken);$('#login-error').hidden=true;$('#login-dialog').close();$('#access-token').value='';render();}catch(error){$('#login-error').hidden=false;$('#login-error').textContent=error.message;}};
 $('#login-dialog').addEventListener('cancel',e=>{if(!data)e.preventDefault();});
 try{const info=await (await fetch('/api/info')).json();if(info.requiresToken && !accessToken)$('#login-dialog').showModal();else await refresh();}catch(e){toast(`Impossibile collegarsi alla dashboard: ${e.message}`);}
-setInterval(()=>{if(!document.hidden && !$('#login-dialog').open && !$('#detail-dialog').open)refresh();},30000);
+setInterval(()=>{if(!data?.demo && !document.hidden && !$('#login-dialog').open && !$('#detail-dialog').open)refresh();},30000);

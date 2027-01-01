@@ -1,3 +1,12 @@
+# 3.3.8 — candidata del 1 gennaio 2027
+
+- Fase 38. Corrette le versioni dichiarate per node-fetch e web-streams-polyfill nel worker. Verifica automatica dei tarball npm e della coerenza di Baileys. Per gli incrementi di versione aggiornare solo package.json, la versione radice del lock e packages[""].version.
+- Fase 39. Copia dei destinatari separati da righe, protezione del pulsante di ripresa e conferme disponibili soltanto in DA VERIFICARE.
+- Fase 40. Ripristino della ricerca, selezione del giorno e filtri coerenti passando da Agenda ad Attività. Tipi della rubrica usati per gli avatar.
+- Fase 41. Orari dimostrativi coerenti, proposta di orario fuori dall’ora ripetuta a Roma, spunte e messaggi di accesso nella dashboard locale.
+- Fase 42. Riuso dei formattatori, arresto degli aggiornamenti periodici della demo, pulizia dei dati temporanei e isolamento dei test.
+- Fase 43. Rigenerazione della demo e prove su Windows. Nessun aggiornamento di Baileys o modifica della sveglia.
+
 # 3.3.7 — candidata del 1 gennaio 2027
 
 - Fase 32. Controllo delle prenotazioni isolate ogni 30 minuti dopo il quarto errore. Il controllo può riconciliare il registro senza autorizzare il trasporto.

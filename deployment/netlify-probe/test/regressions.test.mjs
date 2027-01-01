@@ -103,18 +103,18 @@ test('limite superato nel ciclo destinatari', async () => {
   assert.deepEqual(r.sends, [maxLateMs - 1000]);
   assert.equal(r.status, 'SCADUTO');
 });
-const sheet = new GoogleSheet(
-  { sheetId: 'x', tabs: { contacts: 'Rubrica' } },
-  {},
-  {
-    credentialsJson: JSON.stringify({
-      client_email: 'test@example.invalid',
-      private_key: 'fake',
-    }),
-    sheetsOnly: true,
-  },
-);
 test('due nomi uguali', async () => {
+  const sheet = new GoogleSheet(
+    { sheetId: 'x', tabs: { contacts: 'Rubrica' } },
+    {},
+    {
+      credentialsJson: JSON.stringify({
+        client_email: 'test@example.invalid',
+        private_key: 'fake',
+      }),
+      sheetsOnly: true,
+    },
+  );
   sheet.api.spreadsheets.values.get = async () => ({
     data: {
       values: [
@@ -345,4 +345,16 @@ test('revisione Web non disponibile, obsoleta o non valida: fallback senza blocc
   }};
   for (let i=0; i<4; i++) assert.deepEqual(await webVersion(runtime), [2, 3000, 1060740457]);
   assert.deepEqual(await webVersion(runtime), [2, 3000, 1060999999]);
+});
+
+test('PWA e worker concordano a mezzanotte e nei cambi di fuso',async()=>{
+  const worker=await import('../../../wa-scheduler/src/util.js');
+  const app=await import('../public/app/scheduler-utils.js');
+  for(const zone of ['Europe/Rome','UTC','Europe/Rome']){
+    const next=worker.parseSheetDate(46344,zone);
+    assert.ok(next);
+    assert.equal(app.parseSheetDate(46343.999999,zone),next);
+    assert.equal(app.formatLocal(next,zone),worker.formatLocal(next,zone));
+    assert.match(app.formatLocal(next,zone),/00:00:00$/);
+  }
 });

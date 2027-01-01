@@ -5,13 +5,17 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import http from 'node:http';
-import { createDashboard } from '../src/dashboard.js';
+import { createDashboard,sampleRows } from '../src/dashboard.js';
 import { State } from '../src/state.js';
-import { formatLocal } from '../src/util.js';
+import { formatLocal,parseSheetDate } from '../src/util.js';
 
-const cfg = () => ({dataDir:fs.mkdtempSync(path.join(os.tmpdir(),'ritmo-ui-')),timezone:'Europe/Rome',maxLateMs:7200000,dryRun:true,sheetId:'fake-sheet'});
+const cfg = t => {
+  const dataDir=fs.mkdtempSync(path.join(os.tmpdir(),'ritmo-ui-'));
+  t.after(()=>fs.rmSync(dataDir,{recursive:true,force:true,maxRetries:3}));
+  return {dataDir,timezone:'Europe/Rome',maxLateMs:7200000,dryRun:true,sheetId:'fake-sheet'};
+};
 async function fixture(t,options={}) {
-  const app=await createDashboard({cfg:cfg(),demo:true,...options});
+  const app=await createDashboard({cfg:options.cfg??cfg(t),demo:true,...options});
   await new Promise(resolve=>app.server.listen(0,'127.0.0.1',resolve));
   t.after(()=>new Promise(resolve=>app.server.close(resolve)));
   const base=`http://127.0.0.1:${app.server.address().port}`;
@@ -27,7 +31,9 @@ test('demo: crea messaggio e ripete lo stesso ID senza duplicarlo',async t=>{
 });
 test('demo: date passate, testo vuoto e date ambigue rifiutate',async t=>{
   const f=await fixture(t);
-  for(const payload of [{date:'01/01/2020 10:00',text:'x'},{date:'25/10/2026 02:30',text:'x'},{date:formatLocal(Date.now()+3600000,'Europe/Rome').slice(0,16),text:''}])assert.equal((await f.request('/api/messages',{method:'POST',body:JSON.stringify({id:crypto.randomUUID(),to:'Prova',...payload})})).status,400);
+  const year=new Date().getUTCFullYear()+1;
+  const sunday=31-new Date(Date.UTC(year,9,31)).getUTCDay();
+  for(const payload of [{date:'01/01/2020 10:00',text:'x'},{date:sunday+'/10/'+year+' 02:30',text:'x'},{date:formatLocal(Date.now()+3600000,'Europe/Rome').slice(0,16),text:''}])assert.equal((await f.request('/api/messages',{method:'POST',body:JSON.stringify({id:crypto.randomUUID(),to:'Prova',...payload})})).status,400);
 });
 test('demo: conferma per destinatario con codice, rifiuta codice vecchio',async t=>{
   const f=await fixture(t);assert.equal((await f.request('/api/messages/demo-2/decision',{method:'POST',body:JSON.stringify({decision:'RICEVUTO',code:'bad'})})).status,400);
@@ -50,7 +56,7 @@ test('dashboard reale: token richiesto prima di leggere il foglio',async t=>{
   const f=await fixture(t,{demo:false,token,sheet});assert.equal((await f.request('/api/state',{headers:{Authorization:'Bearer wrong'}})).status,401);assert.equal(reads,0);assert.equal((await f.request('/api/state')).status,200);assert.equal(reads,1);
 });
 test('append reale con risposta persa non viene ritentata automaticamente',async t=>{
-  let appends=0;const token='test-token-'.repeat(5),settings=cfg();const sheet={async readMessages(){return {rows:[]};},async readRubrica(){return new Map();},async appendMessage(){appends++;throw new Error('risposta persa');}};
+  let appends=0;const token='test-token-'.repeat(5),settings=cfg(t);const sheet={async readMessages(){return {rows:[]};},async readRubrica(){return new Map();},async appendMessage(){appends++;throw new Error('risposta persa');}};
   const f=await fixture(t,{demo:false,cfg:settings,token,sheet});const payload={id:crypto.randomUUID(),date:formatLocal(Date.now()+3600000,'Europe/Rome').slice(0,16),to:'Prova',text:'Test'};
   for(let i=0;i<2;i++)assert.equal((await f.request('/api/messages',{method:'POST',body:JSON.stringify(payload)})).status,400);
   assert.equal(appends,1);assert.ok(new State(path.join(settings.dataDir,'dashboard-requests.json')).get(payload.id));
@@ -78,7 +84,7 @@ test('una modifica non confermata da Fogli non produce una conferma locale',asyn
 });
 
 test('dashboard e worker in modalità diverse bloccano le modifiche locali',async t=>{
-  const settings=cfg();
+  const settings=cfg(t);
   settings.dryRun=false;
   fs.writeFileSync(path.join(settings.dataDir,'runtime.json'),JSON.stringify({updatedAt:Date.now(),dryRun:true,ready:true}));
   let writes=0;
@@ -92,7 +98,7 @@ test('dashboard e worker in modalità diverse bloccano le modifiche locali',asyn
 });
 
 test('risposta persa e contenuto cambiato non producono un falso successo',async t=>{
-  const rows=[],settings=cfg();
+  const rows=[],settings=cfg(t);
   const sheet={readMessages:async()=>({rows}),readRubrica:async()=>new Map(),
     appendMessage:async row=>{rows.push({...row,status:''});throw Error('risposta persa')}};
   const f=await fixture(t,{cfg:settings,demo:false,token:'a'.repeat(48),sheet});
@@ -114,8 +120,7 @@ test('il processo della dashboard non stampa il segreto neppure al primo avvio',
   const {spawn}=await import('node:child_process');
   const {fileURLToPath}=await import('node:url');
   const {once}=await import('node:events');
-  const dir=cfg().dataDir;
-  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const dir=cfg(t).dataDir;
   const keyFile=path.join(dir,'mock.json');
   fs.writeFileSync(keyFile,JSON.stringify({project_id:'fake',client_email:'mock@example.test',private_key:'fake'}));
   const port=http.createServer();
@@ -149,7 +154,7 @@ test('le note private di H restano fuori dalla risposta della dashboard',async t
 });
 
 test('il pensionamento blocca anche una dashboard già aperta',async t=>{
-  const settings=cfg();let writes=0;
+  const settings=cfg(t);let writes=0;
   const sheet={readMessages:async()=>({rows:[]}),appendMessage:async()=>writes++};
   const f=await fixture(t,{cfg:settings,demo:false,sheet,token:'a'.repeat(64)});
   fs.writeFileSync(path.join(settings.dataDir,'retired.json'),'{}');
@@ -158,4 +163,17 @@ test('il pensionamento blocca anche una dashboard già aperta',async t=>{
     assert.match((await res.json()).error,/disattivata/);
   }
   assert.equal(writes,0);
+});
+
+test('demo coerente al mattino e alla sera anche al cambio ora',()=>{
+  const zone='Europe/Rome';
+  for(const hour of [0,6,17,22]){
+    const now=Date.UTC(2027,9,31,hour);
+    for(const row of sampleRows(zone,now)){
+      const when=parseSheetDate(row.date,zone);
+      assert.ok(when);
+      if(row.status==='DA INVIARE')assert.ok(when>now);
+      if(row.status==='DA VERIFICARE')assert.ok(when<=now);
+    }
+  }
 });

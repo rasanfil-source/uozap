@@ -15,7 +15,17 @@ for(const [,attrs,script] of scripts){
   if(result.status!==0)process.exit(1);
 }
 const pkg=JSON.parse(fs.readFileSync('package.json')),lock=JSON.parse(fs.readFileSync('package-lock.json'));
-if(pkg.version!==lock.version || pkg.engines.node!==lock.packages[''].engines.node)throw new Error('package e lockfile non allineati');
+for(const file of ['package-lock.json','../deployment/netlify-probe/package-lock.json']){
+  if(!fs.existsSync(file))continue;
+  const {packages}=JSON.parse(fs.readFileSync(file));
+  for(const [name,entry] of Object.entries(packages)){
+    if(!entry.resolved?.startsWith('https://registry.npmjs.org/') || !entry.resolved.endsWith('.tgz'))continue;
+    if(!entry.resolved.endsWith('-'+entry.version+'.tgz'))throw Error(file+' versione incoerente: '+name);
+  }
+  if(file.startsWith('../') && packages['node_modules/@whiskeysockets/baileys'].version!==lock.packages['node_modules/@whiskeysockets/baileys'].version)
+    throw Error('Versioni Baileys divergenti');
+}
+if(pkg.version!==lock.packages[''].version || pkg.version!==lock.version || pkg.engines.node!==lock.packages[''].engines.node)throw new Error('package e lockfile non allineati');
 console.log(`Sintassi verificata: ${files.length} file. Versione e requisito Node allineati.`);
 
 if(fs.existsSync('../deployment/netlify-probe/check-cloud.mjs'))

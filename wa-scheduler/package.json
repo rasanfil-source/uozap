@@ -1,6 +1,6 @@
 {
   "name": "wa-scheduler",
-  "version": "3.3.7",
+  "version": "3.3.8",
   "description": "Invio programmato di messaggi WhatsApp da un foglio Google (uso personale)",
   "type": "module",
   "private": true,
