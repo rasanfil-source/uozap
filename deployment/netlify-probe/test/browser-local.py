@@ -160,6 +160,7 @@ with sync_playwright() as pw:
     p.click('#schedule')
     expect(p.locator('#error')).to_contain_text('non salvato')
     expect(p.locator('#schedule')).to_be_enabled()
+    p.set_input_files('#upload',dict(name='limite.pdf',mimeType='application/pdf',buffer=b'x'*4000000))
     p.fill('#message','Prova locale')
     p.click('#schedule')
     p.wait_for_selector('#history:visible')
@@ -167,6 +168,7 @@ with sync_playwright() as pw:
     assert posts[-1]['settingsVersion']=='active'
     assert posts[-1]['simulation'] and posts[-1]['list']=='Demo'
     assert posts[-1]['text']=='Prova locale'
+    assert len(posts[-1]['attachment']['base64'])==5333336
     check_warning(p)
     p.click('#retry')
     expect(p.locator('#warningText')).to_contain_text('Gli invii sono in pausa')
@@ -228,6 +230,8 @@ with sync_playwright() as pw:
     assert result==[True,400,400,200,400],result
     assert not errors,errors
     p.locator('[data-view=history]').first.click()
+    expect(p.locator('[data-filter=pending]')).to_be_hidden()
+    p.locator('[data-view=agenda]').first.click()
     p.locator('[data-filter=pending]').click()
     assert p.locator('.message-row').count()>0
     p.add_init_script("Date.now=()=>Date.parse(sessionStorage.day)")

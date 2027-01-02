@@ -194,3 +194,23 @@ test('IN INVIO dopo quattro errori rilegge solo il registro ogni mezz’ora',asy
   await r.run(eligible=>assert.ok(eligible.recoverOnly({id:'abc'})));
   await r.tick();assert.equal(r.jobs.length,5);
 });
+
+test('conferma tardiva: il rinvio della verifica non riattiva subito la stessa riga',async t=>{
+  const r=rig(t);
+  r.values[0][0]='23/12/2026 23:00';
+  for(const d of [5,15,30,71]){await r.tick();await r.run(()=>{});r.advance(d)}
+  let checks=0;
+  for(let n=0;n<12*61;n++){
+    await r.tick();
+    await r.run(eligible=>{
+      assert.ok(eligible.expiryOnly({id:'abc'}));
+      checks++;
+      if(n<12*60)eligible.defer({id:'abc'});
+      else r.values[0][3]='SCADUTO';
+    });
+    r.advance(1/12);
+  }
+  assert.equal(checks,3);
+  assert.equal(r.jobs.length,7);
+  assert.equal(r.values[0][3],'SCADUTO');
+});

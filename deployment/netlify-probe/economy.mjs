@@ -101,6 +101,7 @@ export function plan(rows,cfg,s,now=Date.now()){
       return;
     }
     if(retry && !retry.next){
+      if(retry.recheckAt>now){wake(retry.recheckAt);return}
       // At the next ordinary check past the deadline allow one reconciliation,
       // never a fifth delivery. Re-read the authoritative journal in the worker.
       const when=parseSheetDate(v[0],timezone);
@@ -171,6 +172,11 @@ export async function execute(db,token,cfg,run){
   let reason;
   try{await run(eligible)}catch(e){reason=diagnosis(e,'ELABORAZIONE')}
   const elapsed=Date.now()-at;
+  // A decision may have moved resumeAt past the original sheet deadline.
+  for(const item of s.batch||[]){
+    if(item.expiryOnly && deferred.has(item.identity) && s.retries?.[item.key])
+      s.retries[item.key]={...s.retries[item.key],recheckAt:Date.now()+30*minute};
+  }
   const current=await snapshot(db);
   if(current.state.token!==token||current.state.phase!=='running')return;
   const next=reason && !['PRENOTAZIONE_FOGLIO','ESITO_FOGLIO','NOTA_FOGLIO'].includes(reason)?fault(s,reason,elapsed):{

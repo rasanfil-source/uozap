@@ -47,7 +47,7 @@ function showEconomy(data){
     if(g.stop)lines.push('Programmazione sospesa per protezione. Correggi il problema prima di riattivarla.');
     else if(g.phase)lines.push(g.phase==='running'?'Elaborazione in corso':'Avvio in attesa');
     else if(g.next>Date.now())lines.push('Prossimo controllo '+new Date(g.next).toLocaleString('it-IT',{timeZone:'Europe/Rome'}));
-    for(const retry of g.waiting||[])lines.push('Riga '+retry.row+' · tentativo '+retry.count+' di 3 alle '+new Date(retry.next).toLocaleTimeString('it-IT',{timeZone:'Europe/Rome'}));
+    for(const retry of g.waiting||[])lines.push('Riga '+retry.row+(retry.count>3?' · IN INVIO bloccato. Verifica ogni 30 minuti, prossima alle ':' · tentativo '+retry.count+' di 3 alle ')+new Date(retry.next).toLocaleTimeString('it-IT',{timeZone:'Europe/Rome'}));
     if(g.isolated?.length)lines.push('Tentativi esauriti per le righe '+g.isolated.join(', ')+'. Le altre restano attive. Controlla il foglio prima di riattivare.');
     if(g.reason==='PRENOTAZIONE_FOGLIO')lines.push('Scrittura di IN INVIO non confermata. Controlla la riga e i tentativi prima di riprogrammare.');
     if(g.reason==='NOTA_FOGLIO')lines.push('Annotazione non salvata. Controlla i dati della riga.');
@@ -104,7 +104,7 @@ function renderRows(data){
   $('empty').hidden=rows.length>0;
   for(const v of rows){const tr=document.createElement('tr');let message=v[2]??'';if(v[7])try{message=`Sondaggio: ${JSON.parse(v[7]).name}`;}catch{}for(const text of [formatDate(v[0]),v[1],message]){const td=document.createElement('td'),span=document.createElement('span');span.textContent=text??'';span.className='preview';span.title=text??'';td.append(span);tr.append(td);}const td=document.createElement('td'),badge=document.createElement('span');const raw=statusOf(v);
       const pending=!raw || raw==='DA INVIARE';
-      const status=pending && String(v[4]||'').startsWith('⚠')?'DA CONTROLLARE':
+      const status=pending && (Number.isInteger(v[0]) || String(v[4]||'').startsWith('⚠'))?'DA CONTROLLARE':
         pending && /^(?:file-|poll-)?[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}-sim$/i.test(v[5])?'SIMULAZIONE PROGRAMMATA':
         raw||'IN PROGRAMMA';badge.className='badge '+(status==='INVIATO'?'ok':/ERRORE|BLOCCATO|DA VERIFICARE|DA CONTROLLARE/.test(status)?'error':/SCADUTO|PARZIALE|SIMULATO/.test(status)?'warn':'');badge.textContent=status;badge.title=v[4]||'';td.append(badge);
       if(['DA VERIFICARE','PARZIALE','ERRORE'].includes(raw))
@@ -415,8 +415,8 @@ $('message-form').onsubmit = async event => {
     draft.attachment=attachment;
     const exists=draft.list ? await listDuplicate(latest.rows,draft) : duplicate(latest.rows,draft);
     if(attachment && !exists){
-      const files=latest.rows.filter(row=>String(row[5]??'').startsWith('file-')).map(row=>[row[0],row[1],draft.text,row[3]]);
-      const plain={...draft,attachment:undefined};
+      const files=latest.rows;
+      const plain={...draft,compareFiles:true};
       if((draft.list?await listDuplicate(files,plain):duplicate(files,plain)) &&
         !confirm('È già previsto un allegato per gli stessi destinatari e orario. Hai verificato che il file è diverso?'))return;
     }

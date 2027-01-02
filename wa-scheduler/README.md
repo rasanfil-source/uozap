@@ -236,3 +236,7 @@ Dalla cartella del worker, esegui `node --env-file=.env scripts/archive-stats.mj
 - Dopo un errore temporaneo di ricerca il worker locale attende 1, 2, 4, 8 e poi 16 minuti fra i tentativi, rispettando intervallo di controllo e ritardo massimo. Il registro conserva l'attesa anche al riavvio. È possibile correggere un errore prima dell'invio quando il registro lo consente. Un nome già risolto resta associato allo stesso indirizzo.
 - Dopo un esito incerto controlla la chat. Solo dopo la verifica scrivi in G `RICEVUTO` o `NON RICEVUTO` seguito da uno spazio e dal codice attuale di otto cifre esadecimali. Sono ammesse anche lettere minuscole e maiuscole miste.
 - Lascia vuoto `GOOGLE_PROJECT_ID` per usare il progetto della chiave. Quando rilasci la proprietà del foglio, il programma verifica prima l'assegnazione su Firestore. Una dashboard ancora aperta in un'installazione disattivata rifiuta le modifiche. Se la risposta di rilascio si perde, verifica la proprietà prima di riattivare un'installazione.
+
+## Orari manuali dalla 3.3.9
+
+Un numero seriale intero in colonna A è ambiguo e richiede un orario esplicito. Per mezzanotte digitare in Fogli **'15/02/2027 00:00** come testo. Il ritardo massimo locale predefinito resta 120 minuti, quello cloud 180 minuti. La dashboard conserva l’ultimo ciclo concluso della stessa modalità anche se il worker risulta offline.

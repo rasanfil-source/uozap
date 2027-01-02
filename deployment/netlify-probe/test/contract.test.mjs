@@ -173,8 +173,11 @@ test('migrazione simulata conserva allegati, liste e richieste senza copiare la 
   const entries=[['test-session','sessions/ritmo'],['ritmo-attachments','file-test'],
     ['ritmo-control','lists'],['ritmo-control','drafts/test'],['ritmo-message-journal','entry']];
   for(const [name,key] of entries)await from(name).set(key,'sample',{onlyIfNew:true});
+  const binary=Uint8Array.from([0,2,255,1,127,0]).buffer;
+  await from('ritmo-attachments').set('file-binary',binary,{onlyIfNew:true});
   await from('ritmo-control').setJSON('automatic-v1',{phase:'running'});
   await import('../../migrate-engine.mjs?mock');
+  assert.deepEqual(await to('ritmo-attachments').get('file-binary'),binary);
   for(const [name,key] of entries)assert.equal(await to(name).get(key),'sample');
   assert.equal(await to('ritmo-control').get('automatic-v1'),null);
   assert.deepEqual(await to('ritmo-control').get('settings'),{paused:true,dryRun:true});

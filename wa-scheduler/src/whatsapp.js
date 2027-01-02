@@ -288,7 +288,7 @@ export class WhatsApp {
     if (!this.ready || this.closed) throw notSent('WhatsApp non collegato');
     const sock = this.sock;
     const typingMs = this.dependencies.typingDelayMs || 0;
-    try {
+    if (typingMs) try {
       // Presenza facoltativa: non deve bloccare il worker.
       Promise.resolve(sock.sendPresenceUpdate('composing', jid)).catch(() => {});
     } catch {
@@ -306,7 +306,7 @@ export class WhatsApp {
     } catch (e) {
       throw Object.assign(new UncertainSendError(e.message), {ackError:e.ackError});
     }
-    try {
+    if (typingMs) try {
       Promise.resolve(sock.sendPresenceUpdate('paused', jid)).catch(() => {});
     } catch {
       /* non essenziale */

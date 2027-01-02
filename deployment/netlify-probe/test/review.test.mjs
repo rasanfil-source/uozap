@@ -31,3 +31,9 @@ test('avviso allegato anche con data italiana e didascalia diversa',()=>{
   assert.ok(duplicate(existing,{...row,compareFiles:true}));
   assert.ok(!duplicate(existing,{...row,to:'Altri',compareFiles:true}));
 });
+
+test('il controllo allegati distingue prova e reale anche con testo diverso',()=>{
+  const existing=[['23/01/2027 09:00','Demo','Altro','','','file-00000000-0000-4000-8000-000000000001-sim']];
+  assert.ok(!duplicate(existing,{...row,simulation:false,compareFiles:true}));
+  assert.ok(duplicate(existing,{...row,simulation:true,compareFiles:true}));
+});

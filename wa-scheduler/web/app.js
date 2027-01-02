@@ -107,7 +107,7 @@ function renderList(){
   if(filter==='pending')rows=rows.filter(isPending);if(filter==='uncertain')rows=rows.filter(isUncertain);
   if(selectedDay)rows=rows.filter(r=>Number.isFinite(r.when)&&dayKey(r.when)===selectedDay);
   if(search)rows=rows.filter(r=>`${r.to} ${r.text}`.toLocaleLowerCase('it').includes(search));
-  rows.sort((a,b)=>(isPending(b)?1:0)-(isPending(a)?1:0) || (a.when||0)-(b.when||0));
+  rows.sort((a,b)=>(isPending(b)?1:0)-(isPending(a)?1:0) || (view==='history'?-1:1)*((a.when||0)-(b.when||0)));
   const list=$('#message-list');list.replaceChildren();
   if(!rows.length){const e=el('div','empty');e.append(icon('calendar'),el('h3','','Un po’ di spazio libero.'),el('p','',search || selectedDay || filter!=='all'?'Non ci sono messaggi con questi filtri.':'Il prossimo messaggio inizia dalle tue parole.'));list.append(e);}
   for(const row of rows){

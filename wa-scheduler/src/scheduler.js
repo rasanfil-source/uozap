@@ -10,7 +10,7 @@ const transientLookup = e => ['ETIMEDOUT','ECONNRESET','EAI_AGAIN','ENETUNREACH'
   || /\b(?:timed? out|timeout)\b/i.test(e.message);
 // Only fixed categories leave the worker. Classification never grants a retry.
 const retryReasons = {
-  RUBRICA:'Rubrica non disponibile', OFFLINE:'WhatsApp scollegato',
+  DESTINATARIO:'destinatario da correggere', RUBRICA:'Rubrica non disponibile', OFFLINE:'WhatsApp scollegato',
   TIMEOUT:'tempo di attesa esaurito', QUOTA:'limite di richieste',
   RETE:'connessione interrotta', RICERCA:'verifica del destinatario non riuscita',
   TRASPORTO:'invio non avviato', SERVIZIO:'servizio temporaneamente non disponibile',
@@ -138,6 +138,7 @@ export class Scheduler {
       const when = parseSheetDate(r.date, this.cfg.timezone);
       let problem;
       if (!r.date) problem = 'manca data e ora';
+      else if (Number.isInteger(r.date)) problem = "Completa l'orario. Per mezzanotte inserisci la data come testo con 00:00.";
       else if (when === null) problem = 'data/ora non valida o inesistente nel fuso (gg/mm/aaaa hh:mm)';
       else if (!splitRecipients(r.to).length) problem = 'manca il destinatario';
       else if (wrongFile(r)) problem = 'Copia senza allegato valido. Crea un nuovo messaggio e carica il file.';
@@ -152,7 +153,7 @@ export class Scheduler {
         }
         catch (error) { problem = error.message; }
       }
-      if (!this.cfg.dryRun && isSimulationId(r.id) && when !== null && when <= this.now()) {
+      if (!Number.isInteger(r.date) && !this.cfg.dryRun && isSimulationId(r.id) && when !== null && when <= this.now()) {
         await this.#finish(r, 'SIMULATO', 'Riga creata in simulazione. Nessun invio reale.');
         continue;
       }
@@ -377,7 +378,9 @@ export class Scheduler {
     if (this.now() - dueSince > this.cfg.maxLateMs) {
       const delivered = Object.keys(prev.sent || {});
       const history = delivered.length ? ' Già inviato a: ' + delivered.join('; ') + '.' : '';
-      await this.#finish(r, 'SCADUTO', `Doveva partire il ${formatLocal(r.when, tz)}: ritardo oltre il limite, nessun nuovo invio.${history} Crea una nuova riga solo per i mancanti.`);
+      const prior=r.note?.startsWith('Mancanti per posizione in elenco:') && r.note.includes('destinatario da correggere')
+        ? ' '+r.note.split('. ')[0]+'.' : '';
+      await this.#finish(r, 'SCADUTO', `Doveva partire il ${formatLocal(r.when, tz)}: ritardo oltre il limite, nessun nuovo invio.${history}${prior} Crea una nuova riga solo per i mancanti.`);
       return;
     }
     if (expiredOnly || this.stopping) return;
@@ -449,8 +452,9 @@ export class Scheduler {
         if (!(await this.wa.waitReady(30_000))) throw Object.assign(new Error('WhatsApp non collegato'), { definitelyNotSent: true });
       } catch (e) {
         if (e.fatal) throw e;
-        if (e.definitelyNotSent || transientLookup(e)) retryLookup = true;
-        reasons.set(rec,retryReason(e,'RICERCA'));
+        const temporary=e.definitelyNotSent || transientLookup(e);
+        if (temporary) retryLookup = true;
+        reasons.set(rec,retryReason(e,temporary?'RICERCA':'DESTINATARIO'));
         failed[rec] = e.message;
         continue;
       }

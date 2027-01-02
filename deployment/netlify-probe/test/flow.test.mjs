@@ -37,7 +37,8 @@ function spreadsheet(t,rows,fail,writes){
     const lookup=filter=>refs.get(filter.developerMetadataLookup.metadataId);
     switch(route){
       case '/values/Messaggi!H1:H':return reply({values:[['Note'],['appunto privato']]});
-      case '/values/Messaggi!A:G:append':
+      case '/values/Messaggi!A1:H1':return reply({values:[['Data e ora','Destinatario']]});
+      case '/values/Messaggi!A2:G:append':
         if(fail.refuse)throw Object.assign(Error('refused'),{response:{status:403}});
         if(fail.unknown)throw Error('offline');
         rows.push(body.values[0]);
@@ -466,6 +467,13 @@ test('PWA → pannello → sveglia GAS → coda → Fogli → WhatsApp simulato 
   assert.equal(rows.at(-1)[3],'INVIATO');
   assert.equal(jobs.length,0);
 
+  // An incomplete draft cannot silently change mode or receive a permanent ID.
+  const modeSnapshot=await readPanel();
+  rows.push(['','Mario','']);
+  const modeRejection=await configure(modeSnapshot,{dryRun:!modeSnapshot.settings.dryRun});
+  assert.equal(modeRejection.status,409);
+  assert.equal(rows.at(-1)[5],undefined);
+  rows.pop();
   // Upload interruption before append, lost upload receipt and concurrent retries.
   const files=store('ritmo-attachments'), write=files.set.bind(files);
   const draft={action:'add',requestId:'00000000-0000-4000-8000-000000000008',
@@ -488,6 +496,17 @@ test('PWA → pannello → sveglia GAS → coda → Fogli → WhatsApp simulato 
   rows.pop(); // disappearance after possible append is never permission to append again
   assert.equal((await upload()).status,409);
   assert.equal(rows.length,beforeUpload);
+  files.set=write;
+  const large={...draft,text:'',attachment:{...draft.attachment,base64:Buffer.alloc(4000000,42).toString('base64')}};
+  delete large.requestId;
+  const mobileUpload=()=>panel(new Request(origin,{method:'POST',
+    headers:{origin,'x-ritmo-view':'app','x-ritmo-add':'d'.repeat(32)},body:JSON.stringify(large)}));
+  assert.equal((await mobileUpload()).status,200);
+  assert.equal(rows.length,beforeUpload+1);
+  const stored=await files.get(rows.at(-1)[5]);
+  assert.ok(stored instanceof ArrayBuffer && stored.byteLength<4000256);
+  assert.equal((await (await mobileUpload()).json()).reconciled,true);
+  assert.equal(rows.length,beforeUpload+1);
 });
 
 

@@ -177,3 +177,14 @@ test('demo coerente al mattino e alla sera anche al cambio ora',()=>{
     }
   }
 });
+
+test('worker fermo conserva ultimo ciclo della stessa modalità',async t=>{
+  const settings=cfg(t),lastCompleted=Date.now()-200000;
+  fs.writeFileSync(path.join(settings.dataDir,'runtime.json'),JSON.stringify({updatedAt:lastCompleted,lastCompleted,dryRun:true,ready:true}));
+  const sheet={readMessages:async()=>({rows:[]}),readRubrica:async()=>new Map()};
+  const f=await fixture(t,{demo:false,token:'a'.repeat(48),cfg:settings,sheet});
+  const data=await (await f.request('/api/state')).json();
+  assert.equal(data.lastCompleted,lastCompleted);
+  assert.equal(data.ready,false);
+  assert.equal(data.workerAlive,false);
+});

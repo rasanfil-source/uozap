@@ -19,7 +19,7 @@ test('attachment-only rows become due and stored bytes are encrypted and bound t
   const source = { name: 'programma.pdf', type: 'application/pdf', base64: bytes.toString('base64') };
   await files.save('file-test', source);
   assert.deepEqual(await files.load('file-test'), { name: source.name, type: source.type, buffer: bytes });
-  assert.ok(!rows.get('file-test').includes(source.base64));
+  assert.ok(!Buffer.from(rows.get('file-test')).includes(bytes));
   rows.set('file-other', rows.get('file-test'));
   await assert.rejects(files.load('file-other'));
   await assert.rejects(files.save('file-test', source));
@@ -52,4 +52,26 @@ test('conteggio archivio senza identificativi, una sola creazione su due richies
   const source={name:'privato.pdf',type:'application/pdf',base64:'YWJj'};
   await files.ensure('identificativo',source);await files.ensure('identificativo',source);
   assert.deepEqual(logs,[['Ritmo archivio',{attachmentsAdded:1,encryptedBytes:Buffer.byteLength(value)}]]);
+});
+
+test('PWA completa e archivio binario fino a 4 MB, lettura del formato precedente',async()=>{
+  const {validate}=await import('../public/app/model.js');
+  const {sessionEnvelope}=await import('../session-envelope.mjs');
+  const key=randomBytes(32),entries=new Map();
+  const files=attachmentStore({async set(id,value){entries.set(id,value);return {modified:true}},async get(id){return entries.get(id)}},key);
+  for(const n of [11264,13312,200000,3900000,4000000]){
+    const bytes=Buffer.alloc(n,97),id='file-'+n;
+    const attachment={name:'prova.pdf',type:'application/pdf',base64:bytes.toString('base64')};
+    const payload={action:'add',date:'2027-01-23 09:00',to:'Demo',text:'',attachment};
+    assert.equal(validate(payload,0),null);
+    assert.ok(validate({...payload,text:'\u0001'.repeat(4000)},0));
+    await files.save(id,attachment);
+    assert.ok(entries.get(id) instanceof ArrayBuffer);
+    assert.ok(entries.get(id).byteLength<n+256);
+    assert.ok((await files.load(id)).buffer.equals(bytes));
+    const legacy=sessionEnvelope(key,id).seal(Buffer.from(JSON.stringify(attachment)));
+    entries.set(id,Uint8Array.from(Buffer.from(legacy)).buffer);
+    assert.ok((await files.load(id)).buffer.equals(bytes));
+  }
+  assert.throws(()=>validateAttachment({name:'x.pdf',type:'application/pdf',base64:Buffer.alloc(4000001).toString('base64')}));
 });

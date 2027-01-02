@@ -76,7 +76,9 @@ export async function createDashboard({ cfg = loadConfig(), demo = false, sheet:
       if (error.code === 'ENOENT') return offline;
       throw new Error('Stato del worker non leggibile. Verifica prima di procedere.');
     }
-    if (!Number.isFinite(runtime?.updatedAt) || Date.now() - runtime.updatedAt >= 90000) return offline;
+    if (!Number.isFinite(runtime?.updatedAt) || Date.now() - runtime.updatedAt >= 90000)
+      return runtime?.dryRun===cfg.dryRun && Number.isFinite(runtime.lastCompleted)
+        ? {...offline,lastCompleted:runtime.lastCompleted} : offline;
     if (runtime.dryRun !== cfg.dryRun) throw new Error('Modalità diverse tra dashboard e worker. Allinea le configurazioni e riavvia entrambi.');
     return runtime;
   };

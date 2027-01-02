@@ -1,3 +1,15 @@
+# 3.3.9 — candidata del 2 gennaio 2027
+
+- 44. Attesa di 30 minuti per le sole verifiche di scadenza rinviate.
+- 45. Validazione separata del file e dei campi PWA.
+- 46. Avviso deduplicato per IN INVIO bloccato e indicazione della verifica periodica.
+- 47. Preparazione delle schede durante l’installazione GAS e tutela delle intestazioni in scrittura cloud.
+- 48. Protezione contro la mezzanotte numerica involontaria e cambio modalità con bozze incomplete.
+- 49. Errori di destinatario distinti dai timeout anche alla scadenza. Nessun aggiornamento di presenza quando il ritardo di digitazione è disabilitato.
+- 50. Storico recente per primo, ultimo ciclo offline, controllo allegati coerente fra modalità e messaggi sulle liste.
+- 51. Allegati binari cifrati con lettura del formato precedente e copia binaria in migrazione.
+- 52–53. Test di regressione, aggiornamento del percorso browser e collaudo Windows.
+
 # 3.3.8 — candidata del 1 gennaio 2027
 
 - Fase 38. Corrette le versioni dichiarate per node-fetch e web-streams-polyfill nel worker. Verifica automatica dei tarball npm e della coerenza di Baileys. Per gli incrementi di versione aggiornare solo package.json, la versione radice del lock e packages[""].version.

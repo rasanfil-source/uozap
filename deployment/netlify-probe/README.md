@@ -130,3 +130,11 @@ RIPRENDI richiede una riga PARZIALE o ERRORE con registro coerente, senza destin
 | Abbinamento cloud | Dal pannello | Sì | Sessione indipendente |
 
 La graffetta ammette JPEG, PNG, PDF, DOC e DOCX fino a 4.000.000 byte. È possibile omettere il testo. Un file non viene copiato da una vecchia riga. Se il salvataggio è incerto verifica lo storico prima di creare una nuova richiesta.
+
+## Novità operative della 3.3.9
+
+- Per un nuovo foglio eseguire l’installazione GAS prima di usare la PWA. La prima riga è riservata ai titoli. Prima di aggiungere un messaggio il cloud verifica A1:H1, conserva i titoli personalizzati, inserisce i titoli se la riga è vuota e rifiuta una prima cella che appare una data. Se la prima programmazione si trova già in riga 1, sospendere le operazioni, controllare la chat e sistemare i titoli prima della ripresa.
+- In una cella numerica di Fogli il numero intero può significare sia data senza ora sia mezzanotte. Entrambi i motori sospendono queste programmazioni con una nota. Per indicare mezzanotte scrivere come testo, ad esempio digitando **'15/02/2027 00:00** con l’apostrofo iniziale in Google Fogli, oppure usare il pannello o la PWA. Le nuove programmazioni delle interfacce salvano data e ora come testo. Ricontrollare le eventuali programmazioni a mezzanotte già inserite a mano.
+- Per cambiare modalità completare prima le righe manuali parziali senza ID. Restano separati i registri di simulazione e invio reale.
+- IN INVIO BLOCCATO richiede di verificare la chat e il registro. Non creare una seconda riga per aggirare il blocco. Dopo i tentativi ordinari continuano i controlli di riconciliazione ogni mezz’ora. Una verifica di scadenza rinviata non può richiamare subito la stessa riga.
+- Il limite per un allegato è 4.000.000 di byte. Il limite di 16.000 caratteri della PWA riguarda i dati senza allegato. I nuovi file sono salvati in un contenitore binario cifrato. Il motore 3.3.9 legge anche il formato precedente. Nessuna riscrittura o cancellazione automatica dei vecchi file. Un motore precedente non sa leggere i nuovi file binari. Aggiornare prima il motore e poi il pannello, mantenendo la pausa durante il passaggio. Prima di un eventuale ritorno alla versione precedente verificare i file in coda.

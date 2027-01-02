@@ -120,3 +120,29 @@ test('due destinatari incerti consecutivi richiedono due avvisi senza dati perso
   assert.equal(mail.length,2);
   assert.doesNotMatch(JSON.stringify(mail),/riservato|@g\.us|RICEVUTO/);
 });
+
+test('una sola mail per una prenotazione bloccata anche dopo 18 controlli',()=>{
+  const {script,mail}=setup();
+  for(let count=1;count<=18;count++){
+    script.avvisa_(incidents([['x','nome','testo','IN INVIO']],{retries:{key:{row:2,next:Date.now()+1,count}}}));
+    assert.equal(mail.length,count>3?1:0);
+  }
+  assert.match(mail[0][2],/IN INVIO BLOCCATO/);
+});
+
+test('installazione GAS ripetibile, senza sovrascrivere titoli e dati',()=>{
+  const {script}=setup(),tabs=new Map();
+  const book={getSheetByName:n=>tabs.get(n),insertSheet(n){
+    const rows=[],tab={rows,getLastRow:()=>rows.length,appendRow:r=>rows.push([...r])};
+    tabs.set(n,tab);return tab;
+  }};
+  book.insertSheet('Rubrica').appendRow(['Nome personalizzato']);
+  book.insertSheet('Messaggi');
+  script.preparaSchedeRitmo_(book);
+  script.preparaSchedeRitmo_(book);
+  assert.equal(tabs.size,3);
+  assert.equal(tabs.get('Messaggi').rows.length,1);
+  assert.equal(tabs.get('Messaggi').rows[0][5],'ID');
+  assert.equal(tabs.get('Gruppi').rows.length,1);
+  assert.deepEqual(tabs.get('Rubrica').rows,[['Nome personalizzato']]);
+});

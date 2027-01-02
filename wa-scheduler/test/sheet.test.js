@@ -318,3 +318,23 @@ test('pannello sincrono non attende un minuto per quota remota o locale',async()
   await assert.rejects(sheet.get('id'),{httpStatus:429});
   assert.equal(calls,1);
 });
+
+test('cloud: intestazioni su Messaggi vuoto, rispetto dei titoli e protezione prima riga',async()=>{
+  const s=fixture();s.cfg.guardHeader=true;
+  const calls=[];let header=[];
+  s.api={spreadsheets:{
+    get:async()=>({data:{sheets:[{properties:{title:'Messaggi',sheetId:0}}]}}),
+    batchUpdate:async x=>{calls.push(x.requestBody.requests);header=['Quando','Chi'];},
+    values:{get:async()=>({data:{values:[header]}}),append:async x=>calls.push(x.range)}
+  }};
+  const msg={date:'17/11/2026 09:00',to:'A',text:'Test',id:'abc'};
+  await s.appendMessage(msg);
+  await s.appendMessage({...msg,id:'def'});
+  assert.equal(calls.length,3);
+  assert.equal(calls[0][0].insertDimension.range.startIndex,0);
+  assert.equal(calls[0][1].updateCells.rows[0].values.length,7);
+  assert.deepEqual(calls.slice(1),['Messaggi!A2:G','Messaggi!A2:G']);
+  header=[46343,'Mario','Vecchio'];
+  await assert.rejects(s.appendMessage(msg),{code:'HEADER_CONFLICT'});
+  assert.equal(calls.length,3);
+});

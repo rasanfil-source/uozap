@@ -17,11 +17,23 @@ function doPost(event) {
   sincronizza_();
   return ContentService.createTextOutput('ok');
 }
+// Explicit installation only. Ordinary wakeups never change sheet structure.
+function preparaSchedeRitmo_(book) {
+  const headers={
+    Messaggi:['Data e ora (gg/mm/aaaa hh:mm)','Destinatario','Testo','Stato','Esito','ID','Azione'],
+    Rubrica:['Nome','Numero con prefisso oppure nome esatto del gruppo'],
+    Gruppi:['Nome gruppo','ID gruppo','Aggiornato']
+  };
+  for (const [name,columns] of Object.entries(headers)) {
+    const tab=book.getSheetByName(name) || book.insertSheet(name);
+    if(tab.getLastRow()===0)tab.appendRow(columns);
+  }
+}
 function installaRitmo() {
   const id = PropertiesService.getScriptProperties().getProperty('SHEET_ID');
   if (!Session.getEffectiveUser().getEmail()) throw Error('Indirizzo per gli avvisi non disponibile');
   const sheet = SpreadsheetApp.openById(id);
-  if (!sheet.getSheetByName('Messaggi')) throw Error('Scheda Messaggi assente');
+  preparaSchedeRitmo_(sheet);
   ScriptApp.getProjectTriggers().filter(t=>t.getHandlerFunction()==='modificaRitmo')
     .forEach(t=>ScriptApp.deleteTrigger(t));
   ScriptApp.newTrigger('modificaRitmo').forSpreadsheet(sheet).onEdit().create();

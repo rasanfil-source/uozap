@@ -39,6 +39,7 @@ export function needsWork(values,now=Date.now(),dryRun) {
     const date=parseSheetDate(v[0],timezone);
     // A future manual live row only needs an alarm. Assign its ID when it becomes due.
     const warned=String(v[4]??'').startsWith('⚠ ');
+    if(Number.isInteger(v[0]))return !warned;
     if(!id) {
       if(date===null || !splitRecipients(to).length || !text) return !warned && (dryRun!==false || date===null || date<=now);
       return warned || dryRun!==false || date<=now;

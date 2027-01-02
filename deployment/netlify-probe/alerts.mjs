@@ -9,6 +9,8 @@ export function incidents(rows, state) {
   const events = [];
   if (state.stop) events.push({id:tag(['stop',state.at]),status:'SOSPENSIONE'});
   for (const [key, retry] of Object.entries(state.retries || {})) {
+    if (retry.next && retry.count>3)
+      events.push({id:tag(['recovery',key]),row:retry.row,status:'IN INVIO BLOCCATO'});
     if (!retry.next) events.push({id:tag(['isolated',key]),row:retry.row,status:'TENTATIVI ESAURITI'});
   }
   rows?.forEach((v,i)=>{

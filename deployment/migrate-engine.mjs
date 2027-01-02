@@ -21,11 +21,14 @@ for(const name of [sessionName,'ritmo-message-journal','ritmo-pairing-notices','
     if(blob.key.startsWith('locks/'))continue;
     // Keep idempotency records, but never start a queue or copy an active lease.
     if(name==='ritmo-control' && blob.key!=='lists' && !blob.key.startsWith('drafts/'))continue;
-    const record=await from.get(blob.key);const existing=await to.get(blob.key);
+    const binary=name==='ritmo-attachments';
+    const options=binary?{type:'arrayBuffer'}:undefined;
+    const record=await from.get(blob.key,options), existing=await to.get(blob.key,options);
+    const matches=value=>value!==null && (binary?Buffer.from(value).equals(Buffer.from(record)):value===record);
     if(record===null)throw new Error('Origine cambiata durante la copia');
-    if(existing!==null && existing!==record)throw new Error('Destinazione contiene uno stato diverso: nessuna sovrascrittura');
+    if(existing!==null && !matches(existing))throw new Error('Destinazione contiene uno stato diverso: nessuna sovrascrittura');
     if(existing===null){const result=await to.set(blob.key,record,{onlyIfNew:true});if(!result.modified)throw new Error('Conflitto durante copia');}
-    if(await to.get(blob.key)!==record)throw new Error('Verifica copia fallita');count++;
+    if(!matches(await to.get(blob.key,options)))throw new Error('Verifica copia fallita');count++;
   }
 }
 await target('ritmo-control').setJSON('settings',{paused:true,dryRun:true});

@@ -901,3 +901,24 @@ test('ricerca fallita prima dell’aggiornamento senza destinatari già risolti'
   await sched.tick();
   assert.equal(wa.sent.length,1);assert.equal(wa.sent[0].text,'nuovo');
 });
+
+test('data numerica senza ora non invia né scade, mezzanotte testuale esplicita valida',async()=>{
+  const {sheet,wa,sched}=setup([{date:46343,to:'Catechisti',text:'Ciao'}]);
+  await sched.tick();
+  assert.equal(wa.sent.length,0);
+  assert.match(sheet.rows[0].note,/Completa/);
+  assert.notEqual(sheet.rows[0].status,'SCADUTO');
+  assert.ok(T('17/11/2026 00:00'));
+});
+
+test('errore permanente e timeout distinti anche alla scadenza',async()=>{
+  const {sheet,wa,sched,clock}=setup([{date:'17/11/2026 10:00',to:'Coro inesistente; +393331234567',text:'Ciao'}]);
+  wa.lookupNumber=async()=>{throw Object.assign(Error('timeout'),{code:'ETIMEDOUT'})};
+  await sched.tick();
+  assert.match(sheet.rows[0].note,/1 — destinatario da correggere/);
+  assert.match(sheet.rows[0].note,/2 — tempo di attesa esaurito/);
+  clock.t+=181*60000;await sched.tick();
+  assert.equal(sheet.rows[0].status,'SCADUTO');
+  assert.match(sheet.rows[0].note,/1 — destinatario da correggere/);
+  assert.equal(wa.sent.length,0);
+});

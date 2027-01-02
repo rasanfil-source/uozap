@@ -1,3 +1,11 @@
+# Windows — fasi 44–53, 2 gennaio 2027
+
+Node 22.24.0, cache npm locale e dati sintetici. Il pianificatore è stato sollecitato ogni 5 secondi per 61 minuti simulati dopo quattro errori. Solo tre controlli di scadenza sono stati ammessi. La prova degli avvisi GAS verifica una sola email simulata fino al diciottesimo controllo. Nessuna misurazione di crediti reali.
+
+Chrome e Playwright per Node con endpoint intercettati. Trasferiti 13.312, 200.000, 3.900.000 e 4.000.000 byte. Rifiutati 4.000.001 byte. Verificati pannello, filtro Agenda e due cambi di ora a Roma. Prova separata con pannello e motore simulati a 4 MB, ripetizione idempotente e lettura dei file precedenti. Il percorso Python è stato aggiornato, ma il modulo Playwright per Python non era installato.
+
+Prima del rilascio verificare in ambiente reale il foglio vuoto, i titoli personalizzati, il trasporto attraverso Netlify, gli avvisi GAS, l’invio singolo e di gruppo, il sondaggio, il recupero degli allegati e la ricezione su WhatsApp. Non eseguire due motori sullo stesso foglio.
+
 # Windows — fasi 38–43, 1 gennaio 2027
 
 Node 22.24.0, installazioni npm ci offline in copia isolata. Verificata la corrispondenza delle versioni installate con entrambi i lockfile. Worker 171 test, cloud 148, senza salti. Controlli sintattici su 28 file worker e 58 cloud, inclusi PWA e GAS.

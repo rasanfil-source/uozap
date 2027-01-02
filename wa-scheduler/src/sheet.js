@@ -391,22 +391,46 @@ export class GoogleSheet {
     if (!header) await this.#retry(() => this.api.spreadsheets.values.update({ spreadsheetId: this.id, range: `${tabName(t)}!H1`, valueInputOption: 'RAW', requestBody: { values: [['Sondaggio JSON']] } }), 'intestazione', 'write');
   }
 
+  async #ensureMessageHeader() {
+    const spreadsheetId=this.id, name=this.cfg.tabs.messages;
+    const api=this.api.spreadsheets, range=tabName(name)+'!A1:H1';
+    const result=await this.#retry(()=>api.values.get({spreadsheetId,range,valueRenderOption:'FORMULA'}),'verifica intestazione');
+    const header=result.data.values?.[0] || [];
+    if(header.some(cell=>String(cell??'').trim())){
+      // Preserve custom titles. Refuse an apparent first message in place of a header.
+      if(typeof header[0]==='number' || /^\d{1,4}[-/]/.test(String(header[0]??'')))
+        throw Object.assign(Error('Controlla la prima riga di Messaggi'),{code:'HEADER_CONFLICT'});
+      return;
+    }
+    const meta=await this.#retry(()=>api.get({spreadsheetId,fields:'sheets(properties(sheetId,title))'}),'scheda Messaggi');
+    const sheetId=meta.data.sheets.find(s=>s.properties.title===name)?.properties.sheetId;
+    if(!Number.isInteger(sheetId))throw Error('Scheda Messaggi assente');
+    // Insert rather than overwrite if a concurrent editor filled row 1.
+    await this.budget.take('write');
+    await api.batchUpdate({spreadsheetId,requestBody:{requests:[
+      {insertDimension:{range:{sheetId,dimension:'ROWS',startIndex:0,endIndex:1},inheritFromBefore:false}},
+      {updateCells:{start:{sheetId,rowIndex:0,columnIndex:0},fields:'userEnteredValue',
+        rows:[{values:HEADERS.messages.map(stringValue=>({userEnteredValue:{stringValue}}))}]}}
+    ]}});
+  }
+
   async appendMessage({ date, to, text, id, poll }) {
     // Validate before dispatch. A lost append response is never retried.
     let values;
     try {
       const safePoll = poll ? normalizePoll(poll) : null;
+      if(this.cfg.guardHeader)await this.#ensureMessageHeader();
       if (safePoll) await this.#ensurePollColumn();
       values = safePoll ? [date,to,safePoll.name,'','',id,'',JSON.stringify(safePoll)]
         : [date,to,text,'','',id,id?.startsWith('file-') ? 'ALLEGATO:'+id : ''];
       await this.budget.take('write');
     } catch (error) {
-      if (error.code==='POLL_COLUMN_OCCUPIED') throw error;
+      if (error.code==='POLL_COLUMN_OCCUPIED' || error.code==='HEADER_CONFLICT') throw Object.assign(error,{notAppended:true});
       throw Object.assign(new Error('Preparazione riga non riuscita', {cause:error}), {notAppended:true});
     }
     try {
       await this.api.spreadsheets.values.append({
-        spreadsheetId:this.id, range:tabName(this.cfg.tabs.messages)+(poll?'!A:H':'!A:G'),
+        spreadsheetId:this.id, range:tabName(this.cfg.tabs.messages)+(this.cfg.guardHeader?(poll?'!A2:H':'!A2:G'):(poll?'!A:H':'!A:G')),
         valueInputOption:'RAW', insertDataOption:'INSERT_ROWS', requestBody:{values:[values]}
       });
     } catch (error) {

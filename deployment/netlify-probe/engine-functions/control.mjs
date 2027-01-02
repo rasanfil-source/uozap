@@ -20,7 +20,7 @@ import { saveList } from '../save-list.mjs';
 async function googleSheet(){
   const {GoogleSheet}=await import('../../../wa-scheduler/src/sheet.js');
   const log={info(){},warn(){},sheetWrite(stage,status){console.warn('Ritmo: scrittura foglio',stage,status)}};
-  return new GoogleSheet({sheetId:process.env.SHEET_ID,tabs,interactive:true},log,
+  return new GoogleSheet({sheetId:process.env.SHEET_ID,tabs,interactive:true,guardHeader:true},log,
     {credentialsJson:process.env.GOOGLE_SERVICE_ACCOUNT_JSON,sheetsOnly:true});
 }
 async function sheetClient(){return (await googleSheet()).api.spreadsheets;}
@@ -55,6 +55,9 @@ async function markManualRows(simulation) {
   const sheet=await googleSheet();
   const rows=unmarked((await sheet.readMessages()).rows);
   if(!rows.length)return;
+  if(rows.some(r=>!splitRecipients(r.to).length || !r.text.trim() || Number.isInteger(r.date) ||
+      parseSheetDate(r.date,timezone)===null))
+    throw new ListError('Completa data, ora, destinatario e testo delle righe manuali prima di cambiare modalità.');
   await sheet.setIds(rows.map(r=>({...r,id:messageId(randomUUID(),{simulation})})));
   if(unmarked((await sheet.readMessages()).rows).length)throw conflict();
 }
@@ -156,7 +159,7 @@ export default async function(request,context) {
         return new Response(null,{status:400,headers});
       }
       if (!await saveList(controls(), name, [...new Set(numbers)].map(number => '+' + number))) {
-        return new Response(null,{status:400,headers});
+        throw new ListError('Controlla se la lista esiste con maiuscole diverse, se hai raggiunto 30 liste o se la gestione è passata alla scheda Liste.');
       }
     } else if(data.action==='add') {
       const lists = data.list ? await contacts() : {};
@@ -240,6 +243,7 @@ export default async function(request,context) {
         catch(error){
           if(error.notAppended){
             if(releaseRejected && !await releaseRejected())throw error;
+            if(error.code==='HEADER_CONFLICT')throw new ListError('La prima riga di Messaggi sembra contenere dati. Verifica le intestazioni prima di riprovare.');
             if(error.code==='POLL_COLUMN_OCCUPIED')
               return Response.json({code:error.code,error:'Sondaggio non salvato. Controlla la colonna H e sposta gli appunti prima di riprovare.'},{status:409,headers});
             return Response.json({code:'NOT_APPENDED'},{status:409,headers});

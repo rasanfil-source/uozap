@@ -62,7 +62,7 @@ export function validate(payload, now=Date.now()) {
   const at = parseSheetDate(payload.date,zone);
   if(at===null) return ['time','L’ora scelta è inesistente o ambigua in Italia. Controlla il cambio dell’ora e scegli un altro orario.'];
   if(at<=now) return ['time','Scegli un orario futuro, secondo l’ora italiana.'];
-  if(JSON.stringify(payload).length>16000) return ['message','Il messaggio contiene troppi caratteri speciali. Accorcialo.'];
+  if(JSON.stringify({...payload,attachment:undefined}).length>16000) return ['message','Il messaggio contiene troppi caratteri speciali. Accorcialo.'];
   return null;
 }
 
@@ -94,7 +94,7 @@ export function messages(rows) {
     const status = String(state).trim().toUpperCase();
     const waiting = !status || status==='DA INVIARE' || status==='IN INVIO';
     const simulation = waiting && status!=='IN INVIO' && /^(?:file-|poll-)?[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}-sim$/i.test(String(row[5]||''));
-    const invalid = waiting && (!when || !splitRecipients(to).length || (!file && !String(text).trim()) || inconsistent || String(note).startsWith('⚠'));
+    const invalid = waiting && ((status!=='IN INVIO' && Number.isInteger(raw)) || !when || !splitRecipients(to).length || (!file && !String(text).trim()) || inconsistent || String(note).startsWith('⚠'));
     const issue = invalid || (!waiting && !haltedStatus(status) && !['INVIATO','SIMULATO'].includes(status));
     return { id:String(row[5]??''), ...when, to:String(to), text:String(text), file,poll, note:String(note), waiting, issue,
       simulation, status:invalid?'DA CONTROLLARE':simulation?'SIMULAZIONE PROGRAMMATA':status || 'IN PROGRAMMA' };
